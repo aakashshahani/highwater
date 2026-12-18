@@ -73,8 +73,14 @@ export class Hud {
     this.els.status.style.opacity = text ? '1' : '0';
   }
 
+  /** Shows what went wrong; the proof page needs no GPU, so it is always offered. */
   error(text: string) {
     this.els.status.textContent = text;
+    const a = document.createElement('a');
+    a.href = 'proof.html';
+    a.textContent = 'See how well the model works (no GPU needed)';
+    a.style.cssText = 'display:block;margin-top:8px;color:inherit;pointer-events:auto';
+    this.els.status.appendChild(a);
     this.els.status.classList.add('error');
     this.els.status.style.opacity = '1';
   }
