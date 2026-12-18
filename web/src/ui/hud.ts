@@ -21,7 +21,8 @@ export class Hud {
           <div class="speeds" data-el="speeds"></div>
         </div>
       </nav>
-      <footer class="note">Not a forecast. For hurricane decisions, follow the National Hurricane Center and your county's evacuation orders.</footer>`;
+      <footer class="note">Not a forecast. For hurricane decisions, follow the National Hurricane Center and your county's evacuation orders.<br>
+        City lights: NASA Black Marble 2016. They go dark where the model puts water on the ground, a picture of the flood, not of power outages.</footer>`;
     root.querySelectorAll<HTMLElement>('[data-el]').forEach((e) => { this.els[e.dataset.el!] = e; });
     this.els.play.addEventListener('click', () => this.onPlay());
     const speeds: [string, number][] = [['30 min/s', 1800], ['1 h/s', 3600], ['3 h/s', 10800]];

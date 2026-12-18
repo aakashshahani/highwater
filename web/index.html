@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>highwater</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23050a14'/%3E%3Cpath d='M4 19c4 0 4-3 8-3s4 3 8 3 4-3 8-3' fill='none' stroke='%235ad7ff' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M4 25c4 0 4-3 8-3s4 3 8 3 4-3 8-3' fill='none' stroke='%235ad7ff' stroke-opacity='.45' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <meta name="description" content="A hurricane's storm surge, computed live on your GPU: the storm's wind and pressure push the Gulf into Tampa Bay. Checked against tide gauges from four real hurricanes.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29,19 +30,19 @@
     .clock .bar div { height: 100%; width: 0; background: var(--accent); }
     .status { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: var(--dim); font-size: 13px; transition: opacity 0.4s; pointer-events: none; text-align: center; max-width: 80vw; }
     .status.error { color: #ff9b8a; }
-    .controls { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+    .controls { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); z-index: 2; }
     .controls .storms, .controls .transport, .controls .speeds { display: flex; gap: 4px; align-items: center; }
     .controls .transport { border-left: 1px solid var(--line); padding-left: 8px; }
     button { font: inherit; font-size: 12.5px; color: var(--dim); background: transparent; border: 0; border-radius: 999px; padding: 7px 12px; cursor: pointer; }
     button:hover { color: var(--ink); }
     button.on { color: var(--bg); background: var(--ink); }
-    .note { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--faint); pointer-events: none; }
+    .note { position: absolute; bottom: 0; left: 0; right: 0; padding: 28px 16px 14px; text-align: center; font-size: 11px; line-height: 1.5; color: var(--faint); pointer-events: none;
+      background: linear-gradient(to top, rgba(3, 5, 10, 0.92) 40%, rgba(3, 5, 10, 0)); }
     @media (max-width: 640px) {
       .brand { top: 14px; left: 16px; } .brand .sub { display: none; }
       .clock { top: 14px; right: 16px; min-width: 0; } .clock .when { font-size: 14px; }
-      .controls { left: 16px; right: 16px; transform: none; bottom: 40px; flex-wrap: wrap; justify-content: center; border-radius: 18px; }
+      .controls { left: 16px; right: 16px; transform: none; bottom: 96px; flex-wrap: wrap; justify-content: center; border-radius: 18px; }
       .controls .transport { border-left: 0; padding-left: 0; }
-      .note { padding: 0 16px; }
     }
   </style>
 </head>
