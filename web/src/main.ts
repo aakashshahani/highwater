@@ -55,12 +55,11 @@ class Run {
   epoch0 = 0;
   duration = 0;
   t = 0;              // simulated seconds since epoch0
-  // Each frame runs `cycles` rounds of: shelf steps, edge sample, bay steps. A round moves
-  // both at most one sample interval (NEST_LEAD_S), so the step counts per round come from
-  // the grids' time steps, and the number of rounds from whether playback keeps up.
+  // A frame runs rounds of: shelf steps, edge sample, bay steps, as many as its GPU-time
+  // budget allows (see encode). A round moves both at most one sample interval
+  // (NEST_LEAD_S), so the step counts per round come from the grids' time steps.
   stepsShelf = 12;
   stepsBay = 40;
-  cycles = 1;
   dtShelf = 0;    // last time step each grid took (a grid held at a limit reports 0)
   dtBay = 0;
 
@@ -99,20 +98,33 @@ class Run {
 
   /** Advance both grids toward time t inside one command buffer. Neither may get there this
    * frame; the nest keeps the bay on the shelf's real clock whatever happens. */
-  encode(enc: GPUCommandEncoder, t: number) {
+  /** At most `budget` cell-steps toward time t: whole rounds (shelf, edge sample, bay) when
+   * the budget allows, else part of one (the rest follows next frame; the nest waits). How the
+   * steps fall into frames does not change them. Returns the cell-steps encoded. */
+  encode(enc: GPUCommandEncoder, t: number, budget: number): number {
     // stop only on a sample mark, as the validated runs do (their chunks end there): a stop
     // anywhere else cuts a time step short and the run drifts from them by millimetres
     const tEnd = Math.min(this.duration, Math.ceil(t / NEST_LEAD_S - 1e-9) * NEST_LEAD_S);
-    for (let c = 0; c < this.cycles; c++) {
-      this.shelf.encodeUntil(enc, tEnd, this.stepsShelf);
+    const ns = this.shelf.nx * this.shelf.ny, nb = this.bay.nx * this.bay.ny;
+    const round = this.stepsShelf * ns + this.stepsBay * nb;
+    let rounds = Math.max(1, Math.min(12, Math.floor(budget / round)));
+    let ss = this.stepsShelf, sb = this.stepsBay;
+    if (budget < round) {
+      rounds = 1;
+      ss = Math.max(1, Math.floor((ss * budget) / round));
+      sb = Math.max(1, Math.floor((sb * budget) / round));
+    }
+    for (let c = 0; c < rounds; c++) {
+      this.shelf.encodeUntil(enc, tEnd, ss);
       this.nest.encodeSample(enc);
-      this.bay.encodeUntil(enc, tEnd, this.stepsBay);
+      this.bay.encodeUntil(enc, tEnd, sb);
     }
     this.t = t;
+    return rounds * (ss * ns + sb * nb);
   }
 
   /** Check, without stalling the frame, how far the GPU got, and size the next batches. */
-  async adapt(target: number) {
+  async adapt() {
     const [a, b] = await Promise.all([this.shelf.readControl(), this.bay.readControl()]);
     this.shelf.check(a);  // throws on any impossible state; the loop stops and says so
     this.bay.check(b);
@@ -124,8 +136,6 @@ class Run {
     // time step changes); steps beyond a limit do nothing but still cost a pass
     if (this.dtShelf > 0) this.stepsShelf = Math.min(200, Math.ceil(NEST_LEAD_S / this.dtShelf * 1.1) + 1);
     if (this.dtBay > 0) this.stepsBay = Math.min(400, Math.ceil(NEST_LEAD_S / this.dtBay * 1.1) + 1);
-    const behind = Math.min(a.t, b.t) < target - 1;
-    this.cycles = behind ? Math.min(this.cycles + 1, 12) : Math.max(1, this.cycles - 1);
     return { shelf: a, bay: b };
   }
 
@@ -141,7 +151,10 @@ async function main() {
     hud.status('Loading the Gulf and Tampa Bay');
     const [shelf, bay] = await Promise.all([loadGrid('shelf'), loadGrid('bay')]);
     const canvas = document.getElementById('view') as HTMLCanvasElement;
-    const renderer = new Renderer(device, canvas);
+    // phones (or ?lite): no anti-aliasing and a lower resolution, as their GPUs also run the model
+    const lite = new URLSearchParams(location.search).has('lite')
+      || /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900);
+    const renderer = new Renderer(device, canvas, lite ? { sampleCount: 1, maxDpr: 1.5 } : {});
     // the world's centre is the middle of the bay grid, so float32 positions stay precise
     const cx = bay.x0 + (bay.nx * bay.dx) / 2;
     const cy = bay.y0 + (bay.ny * bay.dx) / 2;
@@ -235,6 +248,15 @@ async function main() {
     let last = performance.now();
     let frame = 0;
     let adapting = false;
+    // The model's work per frame is held to a GPU-time budget, so the page stays smooth on any
+    // device: at most two chunks in flight (one running, one queued, so the GPU never idles),
+    // each timed from when the one before it finished, sizing the next (in cell-steps).
+    // ?budget=<cell-steps> pins it (to try a slow device on a fast one).
+    const pinned = Number(params.get('budget'));
+    const FRAME_MS = 12;
+    let budget = pinned > 0 ? pinned : 1.0e6;
+    let inFlight = 0;
+    let lastDone = 0;
     hud.onPlay = () => { playing = !playing; hud.setPlaying(playing); };
     hud.onSpeed = (s) => { speed = s; };
     hud.onStorm = async (next) => {
@@ -374,12 +396,13 @@ async function main() {
       // never ask for more than the GPU can deliver: keep within half a second of play
       target = Math.min(target, simT + speed * 0.5);
       const enc = device.createCommandEncoder();
-      run.encode(enc, target);
+      let encoded = 0;
+      if (inFlight < 2 && simT < target - 1e-3) encoded = run.encode(enc, target, budget);
       const view = camera.update(dtReal);
       const proj = perspective(0.75, renderer.aspect, view.distance * 0.02, view.distance * 30);
       const viewProj = multiply(proj, view.matrix);
       overlay.draw(viewProj, track, target, gauges, view.distance, false);
-      eye?.update(viewProj, canvas.clientWidth * Math.min(window.devicePixelRatio || 1, 2), canvas.clientHeight * Math.min(window.devicePixelRatio || 1, 2));
+      eye?.update(viewProj, canvas.clientWidth * Math.min(window.devicePixelRatio || 1, renderer.maxDpr), canvas.clientHeight * Math.min(window.devicePixelRatio || 1, renderer.maxDpr));
       wind?.update(enc, viewProj, view.distance / 5000, view.distance * 0.0005);
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
@@ -389,10 +412,21 @@ async function main() {
         contextDim: 0.45 * Math.min(1, Math.max(0, (400_000 - view.distance) / 250_000)),
       }, enc);
       device.queue.submit([enc.finish()]);
+      if (encoded > 0) {
+        inFlight++;
+        const t0 = performance.now(), r = run;
+        device.queue.onSubmittedWorkDone().then(() => {
+          const now = performance.now();
+          const ms = Math.max(now - Math.max(t0, lastDone), 0.5);   // this chunk's own time
+          lastDone = now;
+          // move a fifth of the way toward what fits the target at the rate just measured
+          if (!(pinned > 0) && r === run) budget = Math.min(2e8, Math.max(2e5, 0.8 * budget + 0.2 * (encoded / ms) * FRAME_MS));
+        }).finally(() => { inFlight--; });
+      }
       if (++frame % 8 === 0 && !adapting) {
         adapting = true;
         const r = run;
-        r.adapt(target).then((c) => {
+        r.adapt().then((c) => {
           if (r !== run) return;   // the story switched storms while this was in flight
           simT = Math.min(c.bay.t, c.shelf.t);
           lab.sample(simT, r.dtShelf, r.dtBay, c.bay.steps);
