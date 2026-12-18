@@ -1,11 +1,13 @@
 // Loaded in headless Chrome by test/browser.ts. Exposes functions the Node side calls.
 import { Simulation, type Edge } from '../src/engine';
+import { StormForcing, type StormAsset } from '../src/storm';
 
 declare global {
   interface Window {
     harnessReady: boolean;
     adapterInfo: string;
     runFixture: (fx: FixtureInput) => Promise<FixtureOutput>;
+    stormFields: (input: StormInput) => Promise<string[]>;
   }
 }
 
@@ -14,6 +16,7 @@ export interface FixtureInput {
   t_end: number; bc: Record<string, Edge>; manning: number | null; coriolis: number | null;
   z: string; eta0: string; hu0: string; hv0: string; forcing: Record<string, string>; bndEta?: number;
 }
+export interface StormInput { asset: StormAsset; epoch0: number; nx: number; ny: number; lat: string; lon: string; times: number[] }
 export interface FixtureOutput { eta: string; hu: string; hv: string; t: number; steps: number; ms: number }
 
 const f32 = (s: string) => new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
@@ -48,6 +51,26 @@ window.runFixture = async (fx) => {
   const ms = performance.now() - t0;
   sim.destroy();
   return { eta: b64(s.eta), hu: b64(s.hu), hv: b64(s.hv), t: c.t, steps: c.steps, ms };
+};
+
+// Forcing fields only (no flow): F = (pressure, tau_x, tau_y) at each requested time.
+window.stormFields = async (input) => {
+  const n = input.nx * input.ny;
+  const sim = await Simulation.create(device, { nx: input.nx, ny: input.ny, dx: 1000, dy: 1000, z: new Float32Array(n).fill(-100) });
+  const storm = await StormForcing.attach(device, sim, input.asset, f32(input.lat), f32(input.lon), { epoch0: input.epoch0 });
+  const out: string[] = [];
+  for (const t of input.times) {
+    sim.setState(new Float32Array(n), undefined, undefined, t);
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    storm.encode(pass);
+    pass.end();
+    device.queue.submit([enc.finish()]);
+    out.push(b64(new Float32Array(await sim.read(sim.F, n * 16))));
+  }
+  storm.destroy();
+  sim.destroy();
+  return out;
 };
 
 window.harnessReady = true;

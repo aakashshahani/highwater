@@ -35,7 +35,7 @@ export async function openHarness(): Promise<Harness> {
     args: ['--enable-unsafe-webgpu', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--no-first-run'],
   });
   const page = await browser.newPage();
-  page.on('console', (m) => { if (m.type() === 'error') console.error('[page]', m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' || process.env.PAGE_LOG) console.error('[page]', m.text()); });
   page.on('pageerror', (e) => console.error('[page error]', e));
   await page.goto(`http://localhost:${port}/test/harness.html`);
   await page.waitForFunction('window.harnessReady === true', { timeout: 60_000 });
