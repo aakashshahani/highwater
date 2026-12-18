@@ -21,12 +21,13 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
-from domain import BAY, DOMAIN
 from pyproj import Transformer
 from rasterio.crs import CRS
 from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 from rasterio.warp import reproject
+
+from domain import BAY, DOMAIN
 
 ROOT = Path(__file__).resolve().parent
 RAW = ROOT / "raw" / "dem"

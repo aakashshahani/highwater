@@ -22,9 +22,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "data"))
 
 from domain import DOMAIN  # noqa: E402
-from storms import STORMS  # noqa: E402
-
 from ref.storm import StormParams, Track, radius_of_wind  # noqa: E402
+from storms import STORMS  # noqa: E402
 
 KT = 0.514444
 BEARINGS = {"NE": 45, "SE": 135, "SW": 225, "NW": 315}

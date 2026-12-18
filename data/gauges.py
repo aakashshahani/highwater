@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import requests
+
 from domain import DOMAIN
 from storms import STORMS
 
