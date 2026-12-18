@@ -1,0 +1,12 @@
+{
+ "storm": "helene-2024",
+ "minutes": 7.9,
+ "bayT": 237600,
+ "shelfT": 237600,
+ "bad": 0,
+ "compared": 294336,
+ "worstDiffM": 0.00022852420806884766,
+ "worstCell": 244208,
+ "cellsOver1mm": 0,
+ "pageErrors": []
+}

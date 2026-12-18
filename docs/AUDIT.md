@@ -44,6 +44,7 @@ named. Open items are listed as open, never left out.
 - [x] Still water stays still across a nested edge (child 3x finer) (`engine/test/nest.test.ts`)
 - [x] A wave crossing into the child matches the parent: at equal resolution the difference falls 5.1% -> 1.3% -> 0.36% of the wave as edge sampling goes 30 -> 10 -> 5 s; a 3x finer child stays within 10% (the rest is the finer grid resolving more)
 - [x] Found by that test: with one ghost layer the scheme fell to first order at the edge (15% error); nested edges now get two ghost layers of the parent's level and current
+- [x] Found by a probe of the live web view: the site sampled the Gulf grid for the bay labelled with the time it *asked for*, but when playback outruns the GPU the grids lag the request (measured: bay 0.2-0.5 h behind the Gulf grid), so the bay's edge could come from the wrong time. The nest now stamps each sample with the parent's own GPU clock, the child cannot step past the newest sample nor the parent run more than one sample interval beyond it (limits set on the GPU), and a stage outside the two samples stops the run. A live view held back by step caps matches lockstep bit for bit (`engine/test/nest.test.ts`); the validated lockstep runs are unchanged (Helene gauges 1.2e-6 m, max-surface field 4e-6 m, same step counts)
 - [ ] Volume budget across the nested edge
 
 ## Validation
@@ -63,9 +64,12 @@ named. Open items are listed as open, never left out.
 - [x] Found by that test: GPU max() turns NaN into the other operand, so a NaN surface used to become dry ground silently; now caught before the clamp
 - [x] Host inputs checked: state sizes, finite boundary levels
 - [x] The web app runs the same check every few frames and shows the error instead of drawing nonsense
+- [x] Concurrent GPU reads of the same size used to share one staging buffer: the second failed ('map pending') and stopped the app. Each read in flight now gets its own buffer (test fires 12 at once; fails on the old code)
 - [x] Volume drift: audited on the real grid (closed basin), not per batch
 
 ## Web
 
 - [x] WGSL derivative calls in uniform control flow (pipeline failed silently before)
 - [ ] Every number on screen traced to a model output or a cited source
+- [x] The site replays the validated model: a full Helene replay in the real app (live playback, step caps, rendering) gives the committed hindcast's highest water in all 294,336 bay cells to 0.23 mm, none over 1 mm, no health flags (`web/scripts/parity.mjs`, `validate/out/parity_helene-2024.json`)
+- [x] Night lights (NASA Black Marble 2016) are display only: not read by the model, not part of a run's fingerprint, labelled on screen as a picture of the flood and not of outages; their alignment with the coast is checked (`data/checks.py`)
