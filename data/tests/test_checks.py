@@ -10,7 +10,7 @@ import checks
 
 @pytest.fixture
 def out(tmp_path, monkeypatch):
-    for sub in ("tracks", "gauges", "grids", "storms", "web"):
+    for sub in ("tracks", "gauges", "grids", "storms", "web", "lights"):
         (tmp_path / sub).mkdir()
     monkeypatch.setattr(checks, "OUT", tmp_path)
     checks.errors.clear()
@@ -90,3 +90,47 @@ def test_a_wind_table_of_the_wrong_size_is_an_error_not_a_crash(out):
     (out / "storms" / "s.json").write_text(json.dumps(a))
     checks.check_storm_assets()
     assert any("wrong size" in e for e in checks.errors)
+
+
+def coast_grid(out, name="c"):
+    """A 20x20 grid: land (10 m) in the east half, sea (-20 m) in the west."""
+    ny = nx = 20
+    lat, lon = np.meshgrid(np.linspace(27, 28, ny), np.linspace(-83, -82, nx), indexing="ij")
+    z = np.where(lon > -82.5, 10.0, -20.0).astype(np.float32)
+    np.savez(out / "grids" / f"{name}.npz", z=z, lat=lat, lon=lon, meta=json.dumps({"name": name, "nx": nx, "ny": ny}))
+    return z
+
+
+def test_lights_that_do_not_line_up_with_the_coast_are_an_error(out):
+    z = coast_grid(out)
+    np.save(out / "lights" / "c.npy", np.where(z < 0, 0.8, 0.0).astype(np.float32))  # mirrored: the sea lit
+    checks.check_lights()
+    assert any("does not line up" in e for e in checks.errors), checks.errors
+
+
+def test_lights_of_the_wrong_shape_or_range_are_errors(out):
+    coast_grid(out)
+    coast_grid(out, "d")
+    np.save(out / "lights" / "c.npy", np.zeros((3, 3), np.float32))
+    np.save(out / "lights" / "d.npy", np.full((20, 20), 1.5, np.float32))
+    np.save(out / "lights" / "orphan.npy", np.zeros((20, 20), np.float32))
+    checks.check_lights()
+    text = " ".join(checks.errors)
+    assert "shape" in text and "outside 0..1" in text and "no grid" in text
+
+
+def test_lights_on_land_pass(out):
+    z = coast_grid(out)
+    np.save(out / "lights" / "c.npy", np.where(z > 0, 0.6, 0.01).astype(np.float32))
+    checks.check_lights()
+    assert not checks.errors
+
+
+def test_a_web_export_missing_its_lights_is_stale(out):
+    z = coast_grid(out)
+    np.save(out / "lights" / "c.npy", np.where(z > 0, 0.6, 0.0).astype(np.float32))
+    g = np.load(out / "grids" / "c.npz")
+    np.concatenate([g["z"].ravel(), g["lat"].ravel(), g["lon"].ravel()]).astype("<f4").tofile(out / "web" / "c.bin")
+    (out / "web" / "c.json").write_text(json.dumps({"layout": ["z", "lat", "lon"]}))
+    checks.check_grids()
+    assert any("stale" in e for e in checks.errors), checks.errors

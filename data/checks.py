@@ -115,8 +115,40 @@ def check_grids():
         if web.exists():
             blob = np.fromfile(web, dtype="<f4")
             n = meta["nx"] * meta["ny"]
-            if blob.size != 3 * n or not np.allclose(blob[:n].reshape(z.shape), z):
+            head = OUT / "web" / f"{meta['name']}.json"
+            layout = json.loads(head.read_text()).get("layout", []) if head.exists() else []
+            lights = OUT / "lights" / f"{meta['name']}.npy"
+            stale = (blob.size != len(layout) * n or layout[:3] != ["z", "lat", "lon"]
+                     or not np.allclose(blob[:n].reshape(z.shape), z)
+                     or ("light" in layout) != lights.exists())
+            if not stale and "light" in layout:
+                k = layout.index("light")
+                stale = not np.array_equal(blob[k * n:(k + 1) * n].reshape(z.shape), np.load(lights).astype("<f4"))
+            if stale:
                 err(f"{web.name}: stale or wrong export (rerun data/export_web.py)")
+
+
+def check_lights():
+    """Night lights must belong to their grid and line up with it: bright on land, dark at sea.
+    A shifted or flipped map would light the water and leave the coast dark."""
+    for f in sorted((OUT / "lights").glob("*.npy")):
+        grid = OUT / "grids" / f"{f.stem}.npz"
+        if not grid.exists():
+            err(f"lights/{f.name}: no grid {grid.name} for it")
+            continue
+        z = np.load(grid)["z"]
+        light = np.load(f)
+        if light.shape != z.shape:
+            err(f"lights/{f.name}: shape {light.shape} is not the grid's {z.shape}")
+            continue
+        if not np.all(np.isfinite(light)) or light.min() < 0 or light.max() > 1:
+            err(f"lights/{f.name}: brightness outside 0..1 or non-finite")
+            continue
+        land, sea = light[z > 2], light[z < -10]
+        if land.size < 100 or sea.size < 100:
+            continue
+        if not (land.mean() > 4 * sea.mean() + 0.02):
+            err(f"lights/{f.name}: land {land.mean():.3f} vs sea {sea.mean():.3f}; the map does not line up with the grid")
 
 
 def check_storm_assets():
@@ -140,7 +172,7 @@ def check_storm_assets():
 
 
 def main():
-    for check in (check_tracks, check_gauges, check_grids, check_storm_assets):
+    for check in (check_tracks, check_gauges, check_grids, check_lights, check_storm_assets):
         check()
     for w in warnings:
         print(f"warning: {w}")

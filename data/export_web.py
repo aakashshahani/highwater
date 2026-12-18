@@ -1,5 +1,6 @@
 """Write grids in the form the browser engine loads: a JSON header and a raw
-little-endian float32 file holding z, then lat, then lon (row-major, row 0 south).
+little-endian float32 file holding z, then lat, then lon (row-major, row 0 south),
+then, when data/lights.py has been run for the grid, the night-lights brightness.
 
     python data/export_web.py shelf [bay ...]
 """
@@ -13,6 +14,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 GRIDS = ROOT / "out" / "grids"
+LIGHTS = ROOT / "out" / "lights"
 WEB = ROOT / "out" / "web"
 
 
@@ -20,9 +22,16 @@ def export(name: str) -> None:
     g = np.load(GRIDS / f"{name}.npz")
     meta = json.loads(str(g["meta"]))
     WEB.mkdir(parents=True, exist_ok=True)
-    blob = np.concatenate([g["z"].astype("<f4").ravel(), g["lat"].astype("<f4").ravel(), g["lon"].astype("<f4").ravel()])
+    layers = {"z": g["z"], "lat": g["lat"], "lon": g["lon"]}
+    lights = LIGHTS / f"{name}.npy"
+    if lights.exists():
+        light = np.load(lights)
+        if light.shape != g["z"].shape:
+            raise ValueError(f"{lights}: shape {light.shape} is not the grid's {g['z'].shape}; rerun data/lights.py")
+        layers["light"] = light
+    blob = np.concatenate([v.astype("<f4").ravel() for v in layers.values()])
     blob.tofile(WEB / f"{name}.bin")
-    meta["layout"] = ["z", "lat", "lon"]
+    meta["layout"] = list(layers)
     (WEB / f"{name}.json").write_text(json.dumps(meta, indent=1))
     print(f"{name}: {meta['nx']}x{meta['ny']} -> {blob.nbytes / 1e6:.1f} MB")
 
