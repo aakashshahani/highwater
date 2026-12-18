@@ -84,6 +84,7 @@ function nearestWet(g: Grid, la: number, lo: number) {
 
 const asset = JSON.parse(readFileSync(join(ROOT, 'data/out/storms', `${storm}.json`), 'utf8'));
 if (process.env.CD_CAP) asset.params.cd_cap = Number(process.env.CD_CAP);
+if (process.env.DRAG_LAW) asset.params.drag_law = process.env.DRAG_LAW;
 const gauges = JSON.parse(readFileSync(join(ROOT, 'data/out/gauges', `${storm}.json`), 'utf8')).stations;
 const [start, end] = WINDOWS[storm];
 const t0 = epoch(start), t1 = epoch(end);
@@ -174,7 +175,7 @@ const fingerprint = (rel: string) => createHash('sha256').update(readFileSync(jo
 const stamp = {
   commit: git('rev-parse --short HEAD'),
   dirty: sourceDirty,
-  settings: { manning: MANNING, ramp_s: RAMP_S, cd_cap: asset.params.cd_cap, quant_s: QUANT, cfl: CFL, chunk_s: CHUNK,
+  settings: { manning: MANNING, ramp_s: RAMP_S, cd_cap: asset.params.cd_cap, drag_law: asset.params.drag_law ?? 'garratt_cap', quant_s: QUANT, cfl: CFL, chunk_s: CHUNK,
               parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH },
   inputs: Object.fromEntries([
     ...grids.map((g) => [`grid:${g.meta.name}`, fingerprint(`data/out/web/${g.meta.name}.bin`)]),

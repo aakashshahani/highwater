@@ -24,6 +24,7 @@ export interface StormAsset {
     p_ambient_hpa: number; bl_factor: number; avg_factor: number; inflow_deg: number;
     trans_factor: number; trans_rotation_deg: number; cd_cap: number; b_min: number; b_max: number;
     wind_model: string;
+    drag_law?: string;
   };
 }
 
@@ -102,6 +103,7 @@ export class StormForcing {
     f[16] = Math.log(storm.profile_r0);
     f[17] = (Math.log(storm.profile_r1) - Math.log(storm.profile_r0)) / (storm.profile_n - 1);
     f[18] = opts.ramp ?? 0;
+    u[19] = pr.drag_law === 'zijlema2012' ? 1 : 0;
 
     const geo = new Float32Array(this.sim.nx * this.sim.ny * 2);
     for (let c = 0; c < this.sim.nx * this.sim.ny; c++) { geo[2 * c] = lat[c]; geo[2 * c + 1] = lon[c]; }

@@ -115,14 +115,14 @@ def main():
     save("eta_boundary", m, eta, 0 * eta, 0 * eta, 600.0)
 
 
-def storm_fixture():
+def storm_fixture(drag_law: str = "garratt_cap", name: str = "storm_helene"):
     """Pressure and wind stress from the reference storm at sample points and times."""
     from ref.storm import StormParams, Track, fields
     from ref.storm_asset import asset
 
     root = Path(__file__).resolve().parents[1]
     doc = json.loads((root / "data" / "out" / "tracks" / "helene-2024.json").read_text())
-    track = Track(doc["fixes"], StormParams())
+    track = Track(doc["fixes"], StormParams(drag_law=drag_law))
     lat1, lon1 = np.linspace(23.6, 30.4, 30), np.linspace(-87.9, -80.1, 40)
     LON, LAT = np.meshgrid(lon1, lat1)
     epoch0 = np.datetime64("2024-09-25T00:00").astype("datetime64[s]").astype(float)
@@ -133,10 +133,11 @@ def storm_fixture():
         cases.append({"t_rel": hours * 3600, "p": b64(p), "tauX": b64(tx), "tauY": b64(ty)})
     out = {"asset": asset(track, "helene-2024", "Helene"), "epoch0": epoch0, "nx": 40, "ny": 30,
            "lat": b64(LAT), "lon": b64(LON), "cases": cases}
-    (OUT / "storm_helene.json").write_text(json.dumps(out))
-    print("storm_helene: 40x30 points, 3 times")
+    (OUT / f"{name}.json").write_text(json.dumps(out))
+    print(f"{name}: 40x30 points, 3 times, {drag_law}")
 
 
 if __name__ == "__main__":
     main()
     storm_fixture()
+    storm_fixture("zijlema2012", "storm_helene_zijlema")

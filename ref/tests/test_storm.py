@@ -71,6 +71,16 @@ def test_a_moving_storm_blows_harder_on_its_right():
     assert abs(w.max() / s.vmax - 1) < 0.05  # still peaks near the best-track maximum
 
 
+def test_zijlema_drag_peaks_near_31_m_s_and_is_floored_beyond_its_data():
+    p = StormParams(drag_law="zijlema2012")
+    w = np.linspace(0, 80, 801)
+    cd = drag_coefficient(w, p)
+    assert abs(w[np.argmax(cd)] - 31.5) < 0.2
+    assert cd.max() == pytest.approx(2.03e-3, abs=1e-5)
+    assert drag_coefficient(np.array(10.0), p) == pytest.approx((0.55 + 2.97 / 3.15 - 1.49 / 3.15 ** 2) * 1e-3)
+    assert cd.min() >= 1.0e-3 - 1e-12
+
+
 def test_drag_follows_garratt_then_levels_off():
     params = StormParams()
     assert drag_coefficient(np.array(10.0), params) == pytest.approx(1.42e-3)

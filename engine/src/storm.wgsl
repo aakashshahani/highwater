@@ -19,7 +19,7 @@ struct StormParams {
   quant: f32, quant_offset: f32, p_ambient: f32, wind_model: u32,  // wind_model 1 = radii table
   bl_factor: f32, avg_factor: f32, inflow: f32, trans_factor: f32,
   trans_rotation: f32, cd_cap: f32, b_min: f32, b_max: f32,
-  profile_lr0: f32, profile_dlr: f32, ramp: f32, _p1: f32,  // ramp: seconds to fade the storm in (0 = off)
+  profile_lr0: f32, profile_dlr: f32, ramp: f32, drag_law: u32,  // ramp: fade-in seconds; drag_law 1 = Zijlema 2012
 };
 
 struct Control { t: f32, t_comp: f32, dt: f32, t_stage: f32, speed_bits: u32, steps: u32, _a: u32, _b: u32 };
@@ -168,9 +168,14 @@ fn storm_fields(@builtin(global_invocation_id) gid: vec3u) {
   let u10 = SP.avg_factor * u;
   let v10 = SP.avg_factor * v;
   let w = sqrt(u10 * u10 + v10 * v10);
-  let cd = min((0.75 + 0.067 * w) * 1e-3, SP.cd_cap);
+  var cd = min((0.75 + 0.067 * w) * 1e-3, SP.cd_cap);
+  if (SP.drag_law == 1u) {
+    let x = w / 31.5;
+    cd = max((0.55 + 2.97 * x - 1.49 * x * x) * 1e-3, 1.0e-3);
+  }
   let ramp = ST._a;
-  F[c] = vec4f(SP.p_ambient + ramp * (p - SP.p_ambient), ramp * RHO_AIR * cd * w * u10, ramp * RHO_AIR * cd * w * v10, 0.0);
+  // F.w carries the 10 m wind speed for the wind streaks drawn over the map
+  F[c] = vec4f(SP.p_ambient + ramp * (p - SP.p_ambient), ramp * RHO_AIR * cd * w * u10, ramp * RHO_AIR * cd * w * v10, ramp * w);
 }
 
 // Open edges: the sea surface at the edge stands at the inverse barometer.

@@ -14,8 +14,8 @@ beforeAll(async () => { harness = await openHarness(); }, 120_000);
 afterAll(async () => { await harness?.close(); });
 
 describe('storm forcing on the GPU', () => {
-  it('matches the reference pressure and wind stress across the Gulf at three times', async () => {
-    const fx = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'storm_helene.json'), 'utf8'));
+  for (const file of ['storm_helene', 'storm_helene_zijlema']) it(`${file}: matches the reference pressure and wind stress across the Gulf at three times`, async () => {
+    const fx = JSON.parse(readFileSync(join(__dirname, 'fixtures', `${file}.json`), 'utf8'));
     const times = fx.cases.map((c: { t_rel: number }) => c.t_rel);
     const out = (await harness.page.evaluate((input) => window.stormFields(input),
       { asset: fx.asset, epoch0: fx.epoch0, nx: fx.nx, ny: fx.ny, lat: fx.lat, lon: fx.lon, times } as never)) as string[];

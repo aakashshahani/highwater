@@ -35,6 +35,9 @@ class StormParams:
     # validate/out/tuning_helene.json) from 0.0018-0.0028 and then frozen before the
     # held-out storms were run.
     cd_cap: float = 0.0020
+    # "garratt_cap": Garratt (1977) capped at cd_cap; "zijlema2012": Zijlema et al. (2012),
+    # fitted to observations, no parameter tuned here (validate/drag_law.md)
+    drag_law: str = "garratt_cap"
     b_min: float = 1.0
     b_max: float = 2.5
     # "radii": per quadrant, a profile through the eyewall max and NHC's 64/50/34 kt radii
@@ -160,8 +163,15 @@ def fields(state: TrackState, lat: np.ndarray, lon: np.ndarray, params: StormPar
 
 
 def drag_coefficient(w10: np.ndarray, params: StormParams) -> np.ndarray:
-    """Garratt (1977) linear drag law, capped (Powell et al. 2003: Cd levels off near hurricane force)."""
+    """Sea-surface drag coefficient for a 10 m wind speed (m/s)."""
+    if params.drag_law == "zijlema2012":
+        x = np.asarray(w10) / 31.5
+        return np.maximum((0.55 + 2.97 * x - 1.49 * x * x) * 1e-3, ZIJLEMA_FLOOR)
+    # Garratt (1977) linear law, capped (Powell et al. 2003: Cd levels off near hurricane force)
     return np.minimum((0.75 + 0.067 * w10) * 1e-3, params.cd_cap)
+
+
+ZIJLEMA_FLOOR = 1.0e-3  # beyond ~60 m/s the fit falls toward zero, outside its data
 
 
 def radius_of_wind(state: TrackState, threshold: float, bearing_deg: float, params: StormParams,
