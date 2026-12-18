@@ -13,6 +13,8 @@ import { Hud } from './ui/hud';
 import { type GaugeMark, Overlay, type TrackPoint } from './ui/overlay';
 import { toUTM17 } from './geo';
 import { chapters, Story, type StoryData } from './story/story';
+import { WhatIfPanel, type WhatIfGauge } from './whatif/panel';
+import { shiftStorm } from './whatif/shift';
 import { clockText, trackAt } from './story/track';
 
 const STORMS: Record<string, { name: string; start: string; end: string }> = {
@@ -154,12 +156,17 @@ async function main() {
 
     // ?story: the scrolling story (Helene, from the hour-36 checkpoint)
     const storyMode = params.has('story');
-    let id = storyMode ? 'helene-2024' : params.get('storm') ?? 'helene-2024';
+    // ?whatif=<storm>&north=<km>: the real storm moved north (or south, negative), run from its start
+    const whatIf = params.get('whatif');
+    const north = Number(params.get('north') ?? 50);
+    if (whatIf && (!STORMS[whatIf] || !Number.isFinite(north) || Math.abs(north) > 300)) throw new Error('what if: unknown storm or shift');
+    let id = storyMode ? 'helene-2024' : whatIf ?? params.get('storm') ?? 'helene-2024';
     if (!STORMS[id]) id = 'helene-2024';
     // ?from=<hour>: start from the saved model state at that hour of the storm (story mode)
     const fromHour = storyMode ? STORY_FROM[id] : params.has('from') ? Number(params.get('from')) : NaN;
     const checkpoint = Number.isFinite(fromHour) ? await loadCheckpoint(id, fromHour, shelf, bay) : undefined;
-    let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id, checkpoint);
+    const real = await loadJSON<StormAsset>(`storms/${id}.json`);
+    let run = await Run.start(device, shelf, bay, whatIf ? shiftStorm(real, north, 0) : real, id, checkpoint);
     let wind: WindStreaks | null = null;
     let eye: EyeMarker | null = null;
     const particles = /iPhone|iPad|Android/.test(navigator.userAgent) ? 16_384 : 65_536;
@@ -205,7 +212,7 @@ async function main() {
         return { id: s.id, name: s.name, x: x - cx, y: y - cy };
       });
     };
-    let storm = await loadJSON<StormAsset>(`storms/${id}.json`);
+    let storm = whatIf ? shiftStorm(real, north, 0) : real;
     await describe(storm);
     hud.ready(Object.entries(STORMS).map(([k, v]) => ({ id: k, name: v.name })), id);
 
@@ -296,9 +303,36 @@ async function main() {
       return { t: L.simT, model: models.get(sid) ?? new Map<string, number>(), track: trackAt(L.storm, L.run.epoch0 + L.simT) };
     };
 
+    let panel: WhatIfPanel | null = null;
+    let whatIfDone = false;
+    let whatIfReading = false;
+    let whatIfShown = 0;
+    if (whatIf) {
+      document.body.classList.add('whatif-mode');
+      const data = await loadJSON<{ gauges: WhatIfGauge[] }>(`story/${id}.json`);
+      const gs = data.gauges.filter((g) => g.grid === 'bay');
+      panel = new WhatIfPanel(document.getElementById('story')!, id, STORMS[id].name, north, gs);
+      // as fast as the device allows, but at most 300 simulated seconds a frame: the gauges are
+      // read every frame or two, so every few simulated minutes (the validated series: every 10)
+      speed = 36000;
+      camera.flyTo(VIEWS.bay);
+    }
+
     const loop = (now: number) => {
       const dtReal = Math.min((now - last) / 1000, 0.1);
       last = now;
+      if (panel) {
+        const gs = panel.gauges;
+        if (!whatIfReading && !whatIfDone) {
+          whatIfReading = true;
+          const r = run;
+          const cells = gs.map((g) => g.cell);
+          Promise.all([r.bay.readCells(cells), r.bay.readCells(cells, 'max')]).then(([v, hi]) => { if (r === run) panel!.record(v, hi); })
+            .catch((e) => console.error(e)).finally(() => { whatIfReading = false; });
+        }
+        if (!whatIfDone && simT >= run.duration - 1) whatIfDone = true;
+        if (now - whatIfShown > 300) { whatIfShown = now; panel.show(whatIfDone, simT / run.duration); }
+      }
       if (story) {
         const f = story.frame(renderer.aspect);
         depthLines = f.depthLines;
@@ -319,7 +353,7 @@ async function main() {
           }
           story.show(nowFor, (sid, t) => clockText((live.get(sid)?.run ?? run).epoch0 + t));
         }
-      } else if (playing) target = Math.min(run.duration, stopAt, target + speed * dtReal);
+      } else if (playing) target = Math.min(run.duration, stopAt, target + Math.min(speed * dtReal, whatIf ? 300 : Infinity));
       // never ask for more than the GPU can deliver: keep within half a second of play
       target = Math.min(target, simT + speed * 0.5);
       const enc = device.createCommandEncoder();
@@ -332,7 +366,7 @@ async function main() {
       wind?.update(enc, viewProj, view.distance / 5000, view.distance * 0.0005);
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
-        surgeReference: 0, exposure: 1, time: target, showMax: false, eye: view.eye, depthLines,
+        surgeReference: 0, exposure: 1, time: target, showMax: whatIfDone, eye: view.eye, depthLines,
         moon: MOON,
         // zoomed in on the bay, the coarse Gulf grid around it dims to context
         contextDim: 0.45 * Math.min(1, Math.max(0, (400_000 - view.distance) / 250_000)),
