@@ -141,14 +141,18 @@ fn fs_water(o: Out) -> @location(0) vec4f {
   c = mix(c, glow, smoothstep(0.15, 0.9, surge) * (0.35 + 0.65 * rise));
   // the sea pulled away (blowout): a cold violet tint
   c = mix(c, vec3f(0.10, 0.06, 0.22), smoothstep(0.1, 1.5, -surge) * 0.8);
-  // ground that is normally dry, now under water
+  // ground that is normally dry, now under water: a calm cyan that brightens with depth
   if (o.ground > 0.05) {
-    let flood = clamp(h / 1.5, 0.0, 1.0);
-    c = mix(vec3f(0.05, 0.55, 0.55), vec3f(0.55, 1.0, 0.95), flood);
-    alpha = clamp(0.35 + h, 0.35, 0.95);
+    let flood = clamp(h / 2.0, 0.0, 1.0);
+    c = mix(vec3f(0.06, 0.32, 0.40), vec3f(0.45, 0.86, 0.92), flood * flood);
+    alpha = clamp(0.45 + 0.6 * h, 0.45, 0.92);
   }
   // a little sky in the surface
   let fres = pow(1.0 - max(n.z, 0.0), 3.0);
   c = c + fres * vec3f(0.08, 0.10, 0.14);
-  return vec4f(mix(vec3f(0.012, 0.016, 0.028), c * V.style.z * dim_at(o.rim), o.edge), alpha);
+  // the inner grid's water is opaque toward its rim, so where the two grids' seas meet no
+  // pixel blends two transparent surfaces (that showed as a dotted seam)
+  if (V.hole.x > 1e11) { alpha = mix(1.0, alpha, smoothstep(0.0, 6.0, o.rim * 30.0)); }
+  // water is not dimmed: the sea runs continuously across both grids
+  return vec4f(mix(vec3f(0.012, 0.016, 0.028), c * V.style.z, o.edge), alpha);
 }

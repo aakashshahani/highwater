@@ -120,9 +120,11 @@ async function main() {
       }, particles, renderer.sampleCount);
       eye = new EyeMarker(device, renderer.format, run.stormShelf.stateBuffer, [cx, cy], renderer.sampleCount);
       renderer.extras = [(pass) => wind?.draw(pass), (pass) => eye?.draw(pass)];
-      // the bay mesh spans its outer cell centres, half a cell inside its edge: the outer
-      // grid's cut-out stops there too (with a hair of overlap), so no gap shows between them
-      const inset = bay.dx * 0.45;
+      // the bay mesh spans its outer cell centres, half a cell inside its edge. The outer grid draws
+      // up to 0.7 of a cell inside, past that line, so the two overlap slightly: opaque ground just
+      // depth-tests, and the bay's rim water is opaque and drawn last. (Meeting edge to edge
+      // left hairline gaps where the dark background showed through.)
+      const inset = bay.dx * 0.7;
       const hole: [number, number, number, number] = [bay.x0 - cx + inset, bay.y0 - cy + inset,
         bay.x0 + bay.nx * bay.dx - cx - inset, bay.y0 + bay.ny * bay.dx - cy - inset];
       for (const [g, sim, h] of [[shelf, run.shelf, hole], [bay, run.bay, undefined]] as const) {
