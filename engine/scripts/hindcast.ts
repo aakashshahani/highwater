@@ -20,7 +20,9 @@ const WINDOWS: Record<string, [string, string]> = {
   'ian-2022': ['2022-09-26T12:00:00Z', '2022-09-29T18:00:00Z'],
   'idalia-2023': ['2023-08-28T18:00:00Z', '2023-08-31T00:00:00Z'],
 };
-const MANNING = 0.022;
+// overrides for tuning runs (tuning uses Helene only; see validate/tune.md)
+const MANNING = Number(process.env.MANNING ?? 0.022);
+const TAG = process.env.TAG ? `_${process.env.TAG}` : '';
 const RAMP_S = 12 * 3600; // the storm fades in over 12 h so the sea doesn't ring at the start
 
 const epoch = (s: string) => Date.parse(s.endsWith('Z') ? s : `${s}Z`) / 1000;
@@ -69,6 +71,7 @@ function nearestWet(g: Grid, la: number, lo: number) {
 }
 
 const asset = JSON.parse(readFileSync(join(ROOT, 'data/out/storms', `${storm}.json`), 'utf8'));
+if (process.env.CD_CAP) asset.params.cd_cap = Number(process.env.CD_CAP);
 const gauges = JSON.parse(readFileSync(join(ROOT, 'data/out/gauges', `${storm}.json`), 'utf8')).stations;
 const [start, end] = WINDOWS[storm];
 const t0 = epoch(start), t1 = epoch(end);
@@ -145,8 +148,8 @@ for (const [i, g] of gauges.entries()) {
   console.log(`${g.id} ${grids[where[i].level].meta.name.padEnd(5)} ${g.name.slice(0, 24).padEnd(24)} surge peak obs ${peakObs.toFixed(2).padStart(5)} model ${peakMod.toFixed(2).padStart(5)} | low obs ${lowObs.toFixed(2).padStart(5)} model ${lowMod.toFixed(2).padStart(5)} | rmse ${rmse.toFixed(2)} | probe ${where[i].km.toFixed(1)} km`);
 }
 mkdirSync(join(ROOT, 'validate/out'), { recursive: true });
-writeFileSync(join(ROOT, 'validate/out', `hindcast_gpu_${storm}_${gridName}.json`), JSON.stringify({
-  storm, grid: gridName, steps: out.steps, gpu_seconds: out.ms / 1000, manning: MANNING, gauges: rows,
+writeFileSync(join(ROOT, 'validate/out', `hindcast_gpu_${storm}_${gridName}${TAG}.json`), JSON.stringify({
+  storm, grid: gridName, steps: out.steps, gpu_seconds: out.ms / 1000, manning: MANNING, cd_cap: asset.params.cd_cap, gauges: rows,
   times: out.times, series: out.series, etaMax: out.etaMax,
 }));
 process.exit(0);
