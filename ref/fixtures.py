@@ -1,0 +1,119 @@
+"""Scenarios for the GPU engine's tests: inputs, the reference solver's answer and,
+where one exists, the exact answer. The engine must match the reference (float64)
+to float32 accuracy and the exact solution as closely as the reference does.
+
+    python -m ref.fixtures      # writes engine/test/fixtures/*.json
+"""
+from __future__ import annotations
+
+import base64
+import json
+from pathlib import Path
+
+import numpy as np
+
+from ref.exact import riemann, thacker_planar
+from ref.swe import RHO_WATER, Boundary, Forcing, G, Model
+
+OUT = Path(__file__).resolve().parents[1] / "engine" / "test" / "fixtures"
+
+
+def b64(a) -> str:
+    return base64.b64encode(np.ascontiguousarray(a, dtype=np.float32).tobytes()).decode()
+
+
+def save(name, model: Model, eta0, hu0, hv0, t_end, *, dt_max=np.inf, forcing=None, exact=None, note=""):
+    m = model
+    eta, hu, hv, t, steps = m.run(eta0.copy(), hu0.copy(), hv0.copy(), t_end=t_end, dt_max=dt_max)
+    f = m.forcing
+    doc = {
+        "name": name, "note": note, "nx": m.nx, "ny": m.ny, "dx": m.dx, "dy": m.dy, "order": m.order,
+        "cfl": m.cfl, "dt_max": None if np.isinf(dt_max) else dt_max, "t_end": t_end,
+        "bc": {"west": m.bc.west, "east": m.bc.east, "south": m.bc.south, "north": m.bc.north},
+        "manning": float(f.manning) if np.isscalar(f.manning) else None,
+        "coriolis": float(f.coriolis) if np.isscalar(f.coriolis) else None,
+        "z": b64(m.z), "eta0": b64(eta0), "hu0": b64(hu0), "hv0": b64(hv0),
+        "forcing": {k: b64(v) for k, v in (forcing or {}).items()},
+        "ref": {"eta": b64(eta), "hu": b64(hu), "hv": b64(hv), "steps": steps, "t": t},
+        "exact": {k: b64(v) for k, v in (exact or {}).items()},
+    }
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"{name}.json").write_text(json.dumps(doc))
+    print(f"{name}: {m.nx}x{m.ny}, {steps} steps")
+
+
+def channel(nx, dx, z_row):
+    return Model(z=np.tile(z_row, (3, 1)), dx=dx, dy=dx)
+
+
+def main():
+    rng = np.random.default_rng(0)
+
+    # lake at rest over bumps and an island
+    ny, nx = 30, 40
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    z = -2.0 + 1.5 * np.sin(xx / 3.0) * np.cos(yy / 4.0) + 0.3 * rng.standard_normal((ny, nx))
+    z[10:15, 20:26] = 1.0
+    eta0 = np.maximum(np.full_like(z, 0.2), z)
+    save("lake_at_rest", Model(z=z, dx=50.0, dy=50.0), eta0, 0 * z, 0 * z, 600.0)
+
+    # dam breaks, wet and dry bed
+    for name, hR in (("dam_break_wet", 0.1), ("dam_break_dry", 0.0)):
+        n, length = 400, 100.0
+        dx = length / n
+        x = (np.arange(n) + 0.5) * dx - length / 2
+        m = channel(n, dx, np.zeros(n))
+        eta = np.tile(np.where(x < 0, 1.0, hR), (3, 1))
+        h_exact, _ = riemann(1.0, 0.0, hR, 0.0, x / 4.0)
+        save(name, m, eta, 0 * eta, 0 * eta, 4.0, exact={"h_row": h_exact})
+
+    # Thacker's planar oscillation, one period
+    n, L = 100, 4.0
+    d = L / n
+    c = (np.arange(n) + 0.5) * d
+    X, Y = np.meshgrid(c, c)
+    z, h0, u0, v0, omega = thacker_planar(X, Y, 0.0)
+    period = 2 * np.pi / omega
+    _, h_exact, _, _, _ = thacker_planar(X, Y, period)
+    save("thacker", Model(z=z, dx=d, dy=d), z + h0, h0 * u0, h0 * v0, period, exact={"h": h_exact})
+
+    # closed basin with drying and friction (mass conservation)
+    ny, nx = 40, 50
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    z = -1.0 + 0.04 * xx + 0.2 * rng.standard_normal((ny, nx))
+    eta = np.maximum(0.3 + 0.5 * np.exp(-((xx - 10) ** 2 + (yy - 20) ** 2) / 20.0), z)
+    save("basin_drying", Model(z=z, dx=20.0, dy=20.0, forcing=Forcing(manning=0.03)), eta, 0 * z, 0 * z, 900.0)
+
+    # wind over a closed channel: a spin-up from rest, 2 hours
+    nx, dx, depth, tau = 100, 100.0, 5.0, 0.5
+    m = channel(nx, dx, np.full(nx, -depth))
+    tx = np.full_like(m.z, tau)
+    m.forcing = Forcing(wind_stress=lambda t: (tx, 0 * tx), manning=0.03)
+    save("wind_channel", m, 0 * m.z, 0 * m.z, 0 * m.z, 7200.0, forcing={"tauX": tx})
+
+    # Coriolis: an inertial oscillation in a periodic box, a quarter period
+    f = 1e-4
+    m = Model(z=np.full((8, 8), -10.0), dx=1000.0, dy=1000.0,
+              bc=Boundary("periodic", "periodic", "periodic", "periodic"), forcing=Forcing(coriolis=f))
+    save("inertial", m, np.zeros((8, 8)), np.full((8, 8), 10.0), np.zeros((8, 8)), np.pi / (2 * f), dt_max=60.0)
+
+    # a low-pressure spot in a closed basin with friction, 6 hours
+    n, d = 40, 2000.0
+    yy, xx = np.mgrid[0:n, 0:n]
+    dp = -5000.0 * np.exp(-((xx - 20) ** 2 + (yy - 20) ** 2) / 40.0)
+    m = Model(z=np.full((n, n), -20.0), dx=d, dy=d, forcing=Forcing(pressure=lambda t: dp, manning=0.03))
+    save("barometer", m, np.zeros((n, n)), np.zeros((n, n)), np.zeros((n, n)), 6 * 3600.0,
+         forcing={"pressure": dp}, note=f"steady eta would be {-dp.min() / (RHO_WATER * G):.3f} m")
+
+    # prescribed surface on the west edge: a 0.5 m rise floods a sloping beach
+    nx, dx = 120, 10.0
+    zrow = np.linspace(-3.0, 1.5, nx)
+    m = channel(nx, dx, zrow)
+    m.bc = Boundary(west="eta", east="wall", south="wall", north="wall", eta=lambda t, edge: 0.5)
+    m.forcing = Forcing(manning=0.025)
+    eta = np.maximum(np.zeros_like(m.z), m.z)
+    save("eta_boundary", m, eta, 0 * eta, 0 * eta, 600.0)
+
+
+if __name__ == "__main__":
+    main()
