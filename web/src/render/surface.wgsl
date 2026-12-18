@@ -4,6 +4,10 @@
 // Look: cartographic night. Dark land with hill shading and 1 m contours (Florida
 // is low, and the contours show how low); the sea shaded by depth; the surge
 // glowing from cyan to white as it rises; land under water in teal.
+//
+// City lights come from NASA's Black Marble 2016 map. Where the model has put water
+// on the ground they fade out over a few minutes and stay out: a picture of where
+// the water reached, not a forecast of power outages.
 
 struct View {
   view_proj: mat4x4f,
@@ -18,6 +22,7 @@ struct View {
 @group(0) @binding(1) var<storage, read> S: array<vec4f>;      // z, manning, f, -
 @group(0) @binding(2) var<storage, read> U: array<vec4f>;      // eta, hu, hv, -
 @group(0) @binding(3) var<storage, read> STATS: array<vec4f>;  // max eta, t of max, first wet, max speed
+@group(0) @binding(4) var<storage, read> LIGHT: array<f32>;     // night-lights brightness 0..1
 
 struct Out {
   @builtin(position) clip: vec4f,
@@ -28,6 +33,7 @@ struct Out {
   @location(4) surface: f32,   // water surface (m)
   @location(5) edge: f32,      // 0 at the grid's border, 1 a few dozen cells in
   @location(6) rim: f32,       // the same for the inner grid: 0 at its border, 1 thirty cells in
+  @location(7) lit: f32,       // city-light brightness still on (0 once the cell has flooded)
 };
 
 fn cell_index(i: i32, j: i32) -> u32 {
@@ -88,6 +94,10 @@ fn vs(@builtin(vertex_index) vi: u32) -> Out {
   let border = f32(min(min(i, j), min(i32(V.dims.x) - 1 - i, i32(V.dims.y) - 1 - j)));
   o.edge = select(1.0, smoothstep(0.0, 40.0, border), V.hole.x < 1e11);  // only the outer grid (the one with a hole) fades
   o.rim = select(smoothstep(0.0, 30.0, border), 1.0, V.hole.x < 1e11);
+  // lights go out over ten minutes from when the cell first got wet (-1: never yet)
+  let wet_at = STATS[k].z;
+  let out = select(0.0, smoothstep(0.0, 600.0, V.style.x - wet_at), wet_at >= 0.0);
+  o.lit = LIGHT[k] * (1.0 - out);
   return o;
 }
 
@@ -99,6 +109,7 @@ fn in_hole(p: vec2f) -> bool {
 fn fs_terrain(o: Out) -> @location(0) vec4f {
   // derivatives must come before any discard (uniform control flow)
   let zw = max(fwidth(o.ground), 1e-4);
+  let footprint = max(fwidth(o.world.x), fwidth(o.world.y));  // metres per pixel
   if (in_hole(o.world.xy)) { discard; }
   // hill shading relative to flat ground, so a coarse grid (smooth, nearly flat normals)
   // and a fine one (rough) share the same base tone and no seam shows between them
@@ -116,7 +127,41 @@ fn fs_terrain(o: Out) -> @location(0) vec4f {
     let line = 1.0 - clamp(f, 0.0, 1.0);
     c = mix(c, vec3f(0.30, 0.34, 0.40), 0.28 * line * (1.0 - z / 10.0));
   }
+  c = c + city_light(o.lit, o.world.xy, footprint);
   return vec4f(mix(vec3f(0.012, 0.016, 0.028), c * dim_at(o.rim), o.edge), 1.0);
+}
+
+// City lights as points of sodium orange (whiter where brightest) over a faint sky glow.
+// The points sit on a jittered lattice whose spacing follows the pixel size, so at any
+// zoom they stay a few pixels apart and about a pixel wide; between two lattice sizes the
+// two are cross-faded, so nothing pops as the camera moves. How many lattice sites are
+// lit follows the map's brightness. (The pattern is decoration; only its density is data.)
+fn hash2(c: vec2f) -> vec2f {
+  let a = fract(sin(dot(c, vec2f(12.9898, 78.233))) * 43758.5453);
+  let b = fract(sin(dot(c, vec2f(39.3468, 11.135))) * 24634.6345);
+  return vec2f(a, b);
+}
+
+fn sparkle(p: vec2f, spacing: f32, b: f32, footprint: f32) -> f32 {
+  let q = p / spacing;
+  let id = floor(q);
+  let h = hash2(id);
+  let centre = 0.2 + 0.6 * hash2(id + vec2f(17.0, 5.0));
+  let d = length(fract(q) - centre) * spacing;
+  let r = max(footprint * 0.8, spacing * 0.06);
+  let on = step(1.0 - 0.8 * b, h.x);
+  return exp(-(d * d) / (r * r)) * on * (0.55 + 0.9 * h.y);
+}
+
+fn city_light(lit: f32, p: vec2f, footprint: f32) -> vec3f {
+  if (lit <= 0.002) { return vec3f(0.0); }
+  let b = pow(lit, 1.8);
+  let level = log2(max(footprint * 5.0, 50.0) / 50.0);
+  let l0 = floor(level);
+  let s0 = 50.0 * exp2(l0);
+  let pts = mix(sparkle(p, s0, b, footprint), sparkle(p, 2.0 * s0, b, footprint), level - l0);
+  let colour = mix(vec3f(1.0, 0.50, 0.16), vec3f(1.0, 0.82, 0.58), b * pts);
+  return colour * (0.75 * pts + 0.05 * b);
 }
 
 // The outer grid fades back when the camera is close in, so the finer grid reads as the

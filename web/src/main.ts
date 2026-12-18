@@ -129,7 +129,7 @@ async function main() {
         bay.x0 + bay.nx * bay.dx - cx - inset, bay.y0 + bay.ny * bay.dx - cy - inset];
       for (const [g, sim, h] of [[shelf, run.shelf, hole], [bay, run.bay, undefined]] as const) {
         const b = sim.buffers;
-        renderer.addGrid({ nx: g.nx, ny: g.ny, dx: g.dx, originX: g.x0 - cx, originY: g.y0 - cy, S: b.S, U0: b.U0, STATS: b.STATS, hole: h });
+        renderer.addGrid({ nx: g.nx, ny: g.ny, dx: g.dx, originX: g.x0 - cx, originY: g.y0 - cy, S: b.S, U0: b.U0, STATS: b.STATS, hole: h, light: g.light });
       }
     };
     attach();

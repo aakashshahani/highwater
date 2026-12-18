@@ -13,6 +13,7 @@ export interface DrawGrid {
   U0: GPUBuffer;
   STATS: GPUBuffer;
   hole?: [number, number, number, number]; // world rect drawn by a finer grid
+  light?: Float32Array;   // night-lights brightness per cell (absent: no lights)
 }
 
 interface GridDraw {
@@ -20,6 +21,7 @@ interface GridDraw {
   index: GPUBuffer;
   indexCount: number;
   uniforms: [GPUBuffer, GPUBuffer];   // terrain, water
+  light: GPUBuffer;
   groups: [GPUBindGroup, GPUBindGroup];
 }
 
@@ -90,6 +92,7 @@ export class Renderer {
   clearGrids() {
     for (const d of this.draws) {
       d.index.destroy();
+      d.light.destroy();
       d.uniforms.forEach((u) => u.destroy());
     }
     this.draws = [];
@@ -108,6 +111,10 @@ export class Renderer {
     }
     const index = this.device.createBuffer({ size: idx.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
     this.device.queue.writeBuffer(index, 0, idx);
+    const n = nx * ny;
+    if (grid.light && grid.light.length !== n) throw new Error(`lights: ${grid.light.length} values for ${n} cells`);
+    const light = this.device.createBuffer({ size: n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.device.queue.writeBuffer(light, 0, grid.light ?? new Float32Array(n));
     const uniforms = [0, 1].map(() => this.device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })) as [GPUBuffer, GPUBuffer];
     const groups = [this.terrainPipe, this.waterPipe].map((pipe, k) => this.device.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
@@ -116,9 +123,10 @@ export class Renderer {
         { binding: 1, resource: { buffer: grid.S } },
         { binding: 2, resource: { buffer: grid.U0 } },
         { binding: 3, resource: { buffer: grid.STATS } },
+        { binding: 4, resource: { buffer: light } },
       ],
     })) as [GPUBindGroup, GPUBindGroup];
-    this.draws.push({ grid, index, indexCount: idx.length, uniforms, groups });
+    this.draws.push({ grid, index, indexCount: idx.length, uniforms, light, groups });
   }
 
   private resize() {
