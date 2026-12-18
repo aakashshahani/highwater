@@ -12,7 +12,7 @@
 struct View {
   view_proj: mat4x4f,
   origin: vec4f,      // grid's cell (0,0) corner relative to the world centre (x, y), dx, vertical scale
-  dims: vec4u,        // nx, ny, draw kind (0 terrain, 1 water), mode (0 now, 1 max)
+  dims: vec4u,        // nx, ny, draw kind (0 terrain, 1 water), mode (0 now, 1 max, 2 max against REF)
   hole: vec4f,        // world rect covered by a finer grid (x0, y0, x1, y1); skip it
   light: vec4f,       // direction to the light (xyz), ambient
   style: vec4f,       // time, surge reference level, exposure, context dimming (outer grid when zoomed in)
@@ -30,6 +30,7 @@ struct View {
 @group(0) @binding(5) var<storage, read> F: array<vec4f>;       // pressure, wind stress x, y, 10 m wind speed
 @group(0) @binding(6) var<storage, read> PU: array<vec4f>;      // parent grid's state (or this grid's)
 @group(0) @binding(7) var<storage, read> PS: array<vec4f>;      // parent grid's bed (or this grid's)
+@group(0) @binding(8) var<storage, read> REF: array<f32>;       // another run's highest water (mode 2), else unused
 
 struct Out {
   @builtin(position) clip: vec4f,
@@ -42,6 +43,7 @@ struct Out {
   @location(6) rim: f32,       // the same for the inner grid: 0 at its border, 1 thirty cells in
   @location(7) lit: f32,       // city-light brightness still on (0 once the cell has flooded)
   @location(8) wind: vec3f,    // 10 m wind speed (m/s), wind stress direction (x, y)
+  @location(9) ref_eta: f32,   // mode 2: the other run's highest water (below the bed where it stayed dry)
 };
 
 fn cell_index(i: i32, j: i32) -> u32 {
@@ -51,7 +53,7 @@ fn cell_index(i: i32, j: i32) -> u32 {
 }
 
 fn eta_at(k: u32) -> f32 {
-  if (V.dims.w == 1u) { return max(STATS[k].x, S[k].x); }
+  if (V.dims.w >= 1u) { return max(STATS[k].x, S[k].x); }
   return U[k].x;
 }
 
@@ -115,6 +117,7 @@ fn vs(@builtin(vertex_index) vi: u32) -> Out {
   let wet_at = STATS[k].z;
   let out = select(0.0, smoothstep(0.0, 600.0, V.style.x - wet_at), wet_at >= 0.0);
   o.lit = LIGHT[k] * (1.0 - out);
+  o.ref_eta = select(-1.0e4, REF[k], V.dims.w == 2u);
   return o;
 }
 
@@ -210,6 +213,10 @@ fn fs_terrain(o: Out) -> @location(0) vec4f {
     c = mix(c, vec3f(0.30, 0.34, 0.40), 0.28 * line * (1.0 - z / 10.0));
   }
   c = c + city_light(o.lit, o.world.xy, footprint);
+  // ground the other run flooded and this one did not: blue, so drier places show too
+  if (V.dims.w == 2u && o.ref_eta - o.ground > 0.05 && o.depth <= 0.02) {
+    c = mix(c, vec3f(0.18, 0.42, 0.95), 0.7 * smoothstep(0.05, 0.6, o.ref_eta - o.ground));
+  }
   return vec4f(mix(vec3f(0.012, 0.016, 0.028), c * dim_at(o.rim), o.edge), 1.0);
 }
 
@@ -277,6 +284,15 @@ fn fs_water(o: Out) -> @location(0) vec4f {
     let flood = clamp(h / 2.0, 0.0, 1.0);
     c = mix(vec3f(0.06, 0.32, 0.40), vec3f(0.45, 0.86, 0.92), flood * flood);
     alpha = clamp(0.45 + 0.6 * h, 0.45, 0.92);
+  }
+  // mode 2: this run's highest water against the other's, red where higher, blue where lower
+  if (V.dims.w == 2u) {
+    let d = o.surface - max(o.ref_eta, o.ground);
+    let up = vec3f(0.98, 0.42, 0.22);
+    let down = vec3f(0.18, 0.42, 0.95);
+    // linear from 2 cm to 2 m, so differences of a metre and of two still look different
+    c = mix(vec3f(0.10, 0.16, 0.24), select(down, up, d > 0.0), clamp((abs(d) - 0.02) / 1.98, 0.0, 1.0));
+    alpha = 0.95;
   }
   // a little sky in the surface
   let fres = pow(1.0 - max(n.z, 0.0), 3.0);

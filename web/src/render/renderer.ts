@@ -19,6 +19,8 @@ export interface DrawGrid {
   F: GPUBuffer;           // the grid's forcing: pressure, wind stress x, y, 10 m wind speed
   /** the coarser grid this one is nested in: near its border the shown surface blends into it */
   parent?: { U0: GPUBuffer; S: GPUBuffer; originX: number; originY: number; dx: number; nx: number; ny: number };
+  /** another run's highest water per cell, to draw this run's against (mode 'diff') */
+  reference?: Float32Array;
 }
 
 interface GridDraw {
@@ -27,6 +29,7 @@ interface GridDraw {
   indexCount: number;
   uniforms: [GPUBuffer, GPUBuffer];   // terrain, water
   light: GPUBuffer;
+  reference: GPUBuffer;
   groups: [GPUBindGroup, GPUBindGroup];
 }
 
@@ -37,6 +40,8 @@ export interface FrameStyle {
   exposure: number;
   time: number;
   showMax: boolean;
+  /** with showMax: colour each grid that has a reference by the difference from it */
+  showDiff?: boolean;
   /** how much the outer grid fades when zoomed in (0 = not at all) */
   contextDim?: number;
   /** camera position, world metres (heights stretched as drawn) */
@@ -104,6 +109,7 @@ export class Renderer {
     for (const d of this.draws) {
       d.index.destroy();
       d.light.destroy();
+      d.reference.destroy();
       d.uniforms.forEach((u) => u.destroy());
     }
     this.draws = [];
@@ -126,6 +132,9 @@ export class Renderer {
     if (grid.light && grid.light.length !== n) throw new Error(`lights: ${grid.light.length} values for ${n} cells`);
     const light = this.device.createBuffer({ size: n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.device.queue.writeBuffer(light, 0, grid.light ?? new Float32Array(n));
+    if (grid.reference && grid.reference.length !== n) throw new Error(`reference: ${grid.reference.length} values for ${n} cells`);
+    const reference = this.device.createBuffer({ size: grid.reference ? n * 4 : 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    if (grid.reference) this.device.queue.writeBuffer(reference, 0, grid.reference);
     const uniforms = [0, 1].map(() => this.device.createBuffer({ size: UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })) as [GPUBuffer, GPUBuffer];
     const groups = [this.terrainPipe, this.waterPipe].map((pipe, k) => this.device.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
@@ -138,9 +147,10 @@ export class Renderer {
         { binding: 5, resource: { buffer: grid.F } },
         { binding: 6, resource: { buffer: grid.parent?.U0 ?? grid.U0 } },
         { binding: 7, resource: { buffer: grid.parent?.S ?? grid.S } },
+        { binding: 8, resource: { buffer: reference } },
       ],
     })) as [GPUBindGroup, GPUBindGroup];
-    this.draws.push({ grid, index, indexCount: idx.length, uniforms, light, groups });
+    this.draws.push({ grid, index, indexCount: idx.length, uniforms, light, reference, groups });
   }
 
   private resize() {
@@ -171,7 +181,8 @@ export class Renderer {
         const u = new Uint32Array(b);
         f.set(style.viewProj, 0);
         f.set([d.grid.originX, d.grid.originY, d.grid.dx, style.verticalScale], 16);
-        u.set([d.grid.nx, d.grid.ny, kind, style.showMax ? 1 : 0], 20);
+        const mode = style.showMax ? (style.showDiff && d.grid.reference ? 2 : 1) : 0;
+        u.set([d.grid.nx, d.grid.ny, kind, mode], 20);
         f.set(d.grid.hole ?? [1e12, 1e12, -1e12, -1e12], 24);
         f.set([light[0], light[1], light[2], 0.38], 28);
         f.set([style.time, style.surgeReference, style.exposure, style.contextDim ?? 0], 32);
