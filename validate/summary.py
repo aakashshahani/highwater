@@ -98,6 +98,8 @@ def main():
         tl = [abs(r["low_model"] - r["low_obs"]) for r in counted if r["tampa_bay"]]
         rm = np.mean([r["rmse"] for r in counted])
         print(f"| {storm} | {role} | {len(counted)} | {pe:.2f} m | {np.mean(tb):.2f} m | {np.mean(tl):.2f} m | {rm:.2f} m |")
+        doc[storm]["averages"] = {"gauges": len(counted), "mean_abs_peak_err": float(pe), "tampa_bay_abs_peak_err": float(np.mean(tb)),
+                                  "tampa_bay_abs_low_err": float(np.mean(tl)), "mean_rmse": float(rm)}
     print()
     for storm, d in doc.items():
         print(f"### {storm} ({d['role']})")
@@ -109,7 +111,9 @@ def main():
                   f"{r['low_obs']:.2f} | {r['low_model']:.2f} | {r['rmse']:.2f} |")
         print()
     print("Not averaged: " + "; ".join(UNRESOLVED.values()))
-    (OUT / f"summary{TAG}.json").write_text(json.dumps({"excluded": EXCLUDE, "unresolved": UNRESOLVED, "storms": doc}, indent=1))
+    head = {"commit": stamp[0], "settings": json.loads(stamp[1])} if stamp else {}
+    doc = {**head, "excluded": EXCLUDE, "unresolved": UNRESOLVED, "storms": doc}
+    (OUT / f"summary{TAG}.json").write_text(json.dumps(doc, indent=1))
 
 
 if __name__ == "__main__":

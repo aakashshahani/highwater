@@ -1,4 +1,18 @@
 {
+ "commit": "a5db67d",
+ "settings": {
+  "cd_cap": 0.003,
+  "cfl": 0.45,
+  "child": "bay",
+  "chunk_s": 120,
+  "drag_law": "garratt_cap",
+  "forcing": "hrrr",
+  "manning": 0.022,
+  "min_gauge_depth_m": 3,
+  "parent": "shelf",
+  "quant_s": 300,
+  "ramp_s": 43200
+ },
  "excluded": {
   "8725520": "gauge up the Caloosahatchee River; the 2.5 km shelf grid cannot see it"
  },
@@ -189,7 +203,14 @@
      "rmse": 0.048159592033965797,
      "probe_km": 1.5701483108766185
     }
-   ]
+   ],
+   "averages": {
+    "gauges": 11,
+    "mean_abs_peak_err": 0.12334567282416602,
+    "tampa_bay_abs_peak_err": 0.020613288879394565,
+    "tampa_bay_abs_low_err": 0.05532249798998235,
+    "mean_rmse": 0.10384656326637867
+   }
   },
   "milton-2024": {
    "role": "not tuned on (seen before)",
@@ -374,7 +395,14 @@
      "rmse": 0.04614858124322954,
      "probe_km": 1.5701483108766185
     }
-   ]
+   ],
+   "averages": {
+    "gauges": 11,
+    "mean_abs_peak_err": 0.07074009734392166,
+    "tampa_bay_abs_peak_err": 0.1250626945197582,
+    "tampa_bay_abs_low_err": 0.11342556071281434,
+    "mean_rmse": 0.09434186042029734
+   }
   },
   "ian-2022": {
    "role": "not tuned on (seen before)",
@@ -544,7 +572,14 @@
      "rmse": 0.09775437915689723,
      "probe_km": 1.5701483108766185
     }
-   ]
+   ],
+   "averages": {
+    "gauges": 10,
+    "mean_abs_peak_err": 0.03493599433526397,
+    "tampa_bay_abs_peak_err": 0.01037905268743634,
+    "tampa_bay_abs_low_err": 0.34889099168777465,
+    "mean_rmse": 0.15451307151491628
+   }
   },
   "idalia-2023": {
    "role": "not tuned on (seen before)",
@@ -714,7 +749,14 @@
      "rmse": 0.0501883964267077,
      "probe_km": 1.5701483108766185
     }
-   ]
+   ],
+   "averages": {
+    "gauges": 10,
+    "mean_abs_peak_err": 0.10610575435161591,
+    "tampa_bay_abs_peak_err": 0.08834441113471991,
+    "tampa_bay_abs_low_err": 0.1470869152262312,
+    "mean_rmse": 0.10710844380177904
+   }
   }
  }
 }
