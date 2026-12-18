@@ -2,9 +2,10 @@
 import base64
 import json
 
-import checks
 import numpy as np
 import pytest
+
+import checks
 
 
 @pytest.fixture
