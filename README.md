@@ -1,0 +1,86 @@
+# highwater
+
+A hurricane storm-surge model that runs in the browser, on the visitor's own GPU (WebGPU).
+A hurricane's wind and low pressure push the Gulf of Mexico into Tampa Bay, computed live on
+two nested grids: the eastern Gulf at 2.5 km and Tampa Bay at 150 m. It is checked against
+NOAA tide gauges in four hurricanes, and the site replays exactly the model that was checked.
+
+## How well it works
+
+Tuned on one storm (one number, the ceiling on the sea surface's drag), then run once on
+three others. Errors are mean absolute errors at the five Tampa Bay tide gauges, in metres of
+surge (measured level minus NOAA's predicted tide).
+
+| Storm | Set | Peak error | Lowest-level error |
+|---|---|---|---|
+| Helene 2024 | tuned on | 0.03 | 0.04 |
+| Milton 2024 | held out | 0.22 | 0.41 |
+| Ian 2022 | held out | 0.03 | 0.47 |
+| Idalia 2023 | held out | 0.09 | 0.12 |
+
+The weak point is how far the bay drains when the wind blows the water out (Ian, Milton).
+That error is in the storm's wind, not the solver: the wind built from the Hurricane
+Center's track runs 11-40% below buoy measurements near the bay in those storms, and driven
+by NOAA's analysed HRRR winds instead, the same model's lowest-level errors fall to 0.35 m
+(Ian) and 0.11 m (Milton). Full tables: `validate/out/summary.md`, `summary_hrrr.md`.
+Five more storms (Irma, Eta, Michael, Hermine, Debby) are set aside, unrun, for a final test.
+
+## What it is made of
+
+- **Solver** (`engine/src/swe.wgsl`): 2D shallow-water equations, finite volume, HLLC
+  fluxes with hydrostatic reconstruction (Audusse et al. 2004), MUSCL-minmod, SSP-RK2,
+  semi-implicit Manning friction, wetting and drying. A lake at rest stays exactly still in
+  float32. Each RK stage is one tiled kernel (cells loaded to workgroup memory once).
+- **Storm** (`engine/src/storm.wgsl`): Holland (1980) pressure; wind through the Hurricane
+  Center's 64/50/34-knot radii in each quadrant; forward-motion asymmetry; capped drag.
+  Or NOAA HRRR analysed wind and pressure (`engine/src/gridded.wgsl`).
+- **Nesting** (`engine/src/nest.wgsl`): the bay grid takes two ghost layers of water level
+  and current from the Gulf grid. Samples are stamped with the Gulf grid's own GPU clock,
+  and the bay cannot step past them, so a live view gives the same answer as a lockstep run.
+- **Terrain** (`data/`): NOAA NGS 2019 and USF 2022 lidar, USGS soundings, 3DEP and ETOPO
+  2022, in NAVD88, with a checker that proves each of its checks fires (`data/checks.py`).
+- **Reference** (`ref/`): a float64 Python solver with exact solutions (dam breaks,
+  Thacker's bowl, wind setup, inverse barometer); the GPU matches it on every case.
+- **Site** (`web/`): the map drawn straight from the simulation's buffers, wind streaks
+  advected on the GPU, NASA Black Marble city lights that go dark where the model floods, a
+  scrolling story (`?story`) and a proof page (`proof.html`).
+
+## How it is checked
+
+- 30 GPU tests in headless Chrome (`engine/test`), 46 Python tests (`ref`, `data`, `validate`).
+- Every validated run is stamped with its commit, settings and input hashes; the summary
+  refuses unstamped, uncommitted or mixed runs, and rebuilding it from the committed runs must
+  give the same report (`validate/tests`).
+- Convergence: refining forcing interval, time step and the Gulf grid moves no Tampa Bay
+  gauge by more than about 2 cm; the 100 m bay grid moves four of five (`validate/out/convergence.md`).
+- The site is the model: a storm replayed in the real site gives the checked run's highest
+  water in all 294,336 bay cells, difference 0 (`web/scripts/parity.mjs`).
+- Every runtime step counts impossible states on the GPU (non-finite values, water below
+  the bed, runaway currents) and stops the run, naming the cell.
+- `docs/AUDIT.md` lists every check, ticked only with evidence, and what is still open.
+
+## Running it
+
+```
+python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
+python -m pytest                       # reference solver, data checks, scoring
+cd engine && npm install && npm test   # GPU tests (Chrome with WebGPU, NVIDIA)
+cd web && npm install && node scripts/prepare.mjs && npm run dev
+```
+
+The data pipeline (`data/*.py`) downloads public data on first run; see each script's header.
+
+## What it does not model
+
+Tides (it is scored against surge), waves, rain and river flow, slower wind over land in the
+track-built storm. High-water marks on land are not scored yet: the USGS service holding them
+refused access when checked.
+
+## Data
+
+NOAA National Hurricane Center best tracks; NOAA CO-OPS tide gauges; NOAA HRRR analyses;
+NOAA NGS 2019 Tampa Bay topobathy lidar; USF 2022 bathymetric lidar; USGS Data Series 1031
+soundings; USGS 3DEP; NOAA ETOPO 2022; NDBC buoys; NASA Black Marble 2016 night lights.
+
+Not a forecast. For hurricane decisions, follow the National Hurricane Center and your
+county's evacuation orders.
