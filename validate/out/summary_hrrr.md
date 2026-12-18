@@ -1,0 +1,72 @@
+All runs from commit 660114a with settings {"cd_cap": 0.003, "cfl": 0.45, "child": "bay", "chunk_s": 120, "drag_law": "garratt_cap", "forcing": "hrrr", "manning": 0.022, "min_gauge_depth_m": 3, "parent": "shelf", "quant_s": 300, "ramp_s": 43200}
+
+| Storm | Set | Gauges | Mean abs peak error | Tampa Bay abs peak error | Tampa Bay abs lowest-level error | Mean RMSE |
+|---|---|---|---|---|---|---|
+| helene-2024 | in-sample | 11 | 0.13 m | 0.03 m | 0.06 m | 0.10 m |
+| milton-2024 | not tuned on (seen before) | 11 | 0.07 m | 0.12 m | 0.11 m | 0.09 m |
+| ian-2022 | not tuned on (seen before) | 10 | 0.03 m | 0.01 m | 0.34 m | 0.15 m |
+| idalia-2023 | not tuned on (seen before) | 10 | 0.11 m | 0.10 m | 0.15 m | 0.11 m |
+
+### helene-2024 (in-sample)
+| Gauge | Peak measured | Peak model | Timing (h) | Lowest measured | Lowest model | RMSE |
+|---|---|---|---|---|---|---|
+| Key West | 0.23 | 0.19 | +3.3 | -0.09 | -0.01 | 0.04 |
+| Naples Bay, North | 1.07 | 1.36 | -1.6 | -0.09 | -0.03 | 0.11 |
+| Port Manatee | 1.69 | 1.66 | +1.2 | -0.03 | -0.03 | 0.12 |
+| St. Petersburg | 1.75 | 1.78 | +0.3 | -0.10 | -0.02 | 0.13 |
+| Old Port Tampa | 1.91 | 1.92 | +0.9 | -0.10 | -0.03 | 0.14 |
+| East Bay (unresolved, not averaged) | 2.03 | 2.02 | -0.4 | -0.09 | -0.04 | 0.13 |
+| Clearwater Beach | 1.91 | 1.87 | +0.2 | -0.09 | -0.01 | 0.12 |
+| Cedar Key | 2.82 | 2.32 | -0.2 | -0.10 | -0.01 | 0.19 |
+| Apalachicola | 0.96 | 1.01 | -0.1 | -0.05 | -0.00 | 0.10 |
+| Panama City | 0.54 | 0.37 | -6.5 | -0.05 | -0.00 | 0.07 |
+| Panama City Beach | 0.57 | 0.38 | -7.0 | -0.05 | -0.00 | 0.06 |
+| Pensacola | 0.32 | 0.23 | -5.3 | -0.03 | -0.00 | 0.05 |
+
+### milton-2024 (not tuned on (seen before))
+| Gauge | Peak measured | Peak model | Timing (h) | Lowest measured | Lowest model | RMSE |
+|---|---|---|---|---|---|---|
+| Key West | 0.23 | 0.22 | +1.5 | -0.22 | -0.07 | 0.07 |
+| Naples Bay, North | 1.36 | 1.23 | -0.9 | -0.25 | -0.16 | 0.13 |
+| Port Manatee | 0.38 | 0.09 | +0.9 | -0.28 | -0.30 | 0.11 |
+| St. Petersburg | 0.15 | 0.08 | -22.9 | -0.83 | -0.70 | 0.09 |
+| Old Port Tampa | 0.15 | 0.08 | +0.8 | -1.04 | -0.94 | 0.08 |
+| East Bay (unresolved, not averaged) | 0.20 | 0.07 | +0.8 | -1.67 | -0.66 | 0.19 |
+| Clearwater Beach | 0.19 | 0.14 | -6.0 | -0.90 | -0.70 | 0.11 |
+| Cedar Key | 0.17 | 0.08 | +16.1 | -1.46 | -1.25 | 0.16 |
+| Apalachicola | 0.08 | 0.10 | -0.5 | -0.48 | -0.58 | 0.07 |
+| Panama City | 0.05 | 0.05 | +16.3 | -0.34 | -0.23 | 0.08 |
+| Panama City Beach | 0.07 | 0.06 | +13.6 | -0.34 | -0.21 | 0.08 |
+| Pensacola | 0.05 | 0.08 | +39.5 | -0.18 | -0.14 | 0.05 |
+
+### ian-2022 (not tuned on (seen before))
+| Gauge | Peak measured | Peak model | Timing (h) | Lowest measured | Lowest model | RMSE |
+|---|---|---|---|---|---|---|
+| Key West | 0.33 | 0.25 | +0.2 | -0.21 | -0.07 | 0.11 |
+| Port Manatee | 0.03 | 0.04 | +20.3 | -1.64 | -1.33 | 0.16 |
+| St. Petersburg | 0.04 | 0.04 | +13.3 | -2.06 | -1.72 | 0.18 |
+| Old Port Tampa | 0.04 | 0.04 | +16.1 | -2.22 | -1.90 | 0.15 |
+| East Bay (unresolved, not averaged) | 0.09 | 0.06 | +20.8 | -2.71 | -0.66 | 0.71 |
+| Clearwater Beach | 0.06 | 0.05 | -4.4 | -1.45 | -1.08 | 0.20 |
+| Cedar Key | 0.17 | 0.05 | +7.5 | -1.95 | -1.58 | 0.24 |
+| Apalachicola | 0.05 | 0.02 | +6.1 | -1.11 | -0.95 | 0.09 |
+| Panama City | 0.04 | 0.02 | +10.7 | -0.74 | -0.47 | 0.16 |
+| Panama City Beach | 0.06 | 0.02 | +10.6 | -0.68 | -0.43 | 0.14 |
+| Pensacola | 0.03 | 0.02 | +3.8 | -0.54 | -0.33 | 0.09 |
+
+### idalia-2023 (not tuned on (seen before))
+| Gauge | Peak measured | Peak model | Timing (h) | Lowest measured | Lowest model | RMSE |
+|---|---|---|---|---|---|---|
+| Key West | 0.11 | 0.11 | +10.9 | -0.14 | -0.00 | 0.08 |
+| Port Manatee | 1.08 | 1.14 | +0.9 | -0.10 | 0.00 | 0.13 |
+| St. Petersburg | 1.13 | 1.23 | +0.0 | -0.13 | -0.00 | 0.14 |
+| Old Port Tampa | 1.30 | 1.37 | -0.2 | -0.12 | 0.00 | 0.15 |
+| East Bay (unresolved, not averaged) | 1.42 | 1.44 | -0.5 | -0.15 | 0.00 | 0.15 |
+| Clearwater Beach | 1.30 | 1.46 | +0.2 | -0.24 | -0.00 | 0.16 |
+| Cedar Key | 2.41 | 2.02 | -0.6 | -0.22 | 0.00 | 0.15 |
+| Apalachicola | 0.49 | 0.61 | -1.6 | -0.04 | 0.00 | 0.09 |
+| Panama City | 0.36 | 0.27 | +0.0 | -0.03 | -0.00 | 0.05 |
+| Panama City Beach | 0.38 | 0.27 | -0.6 | -0.09 | 0.00 | 0.06 |
+| Pensacola | 0.22 | 0.21 | -1.2 | -0.07 | -0.00 | 0.05 |
+
+Not averaged: East Bay: moves 0.40 m (Helene peak) and 0.28 m (Ian low) between 150 m and 100 m bay grids; its port channel is not resolved
