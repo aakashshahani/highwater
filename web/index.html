@@ -23,6 +23,10 @@
     .brand { position: absolute; top: 20px; left: 24px; pointer-events: none; }
     .brand .name { font-weight: 600; letter-spacing: 0.02em; font-size: 15px; }
     .brand .sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
+    .brand .links { margin-top: 8px; display: flex; gap: 12px; pointer-events: auto; }
+    .brand .links a { color: var(--dim); font-size: 12px; text-decoration: none; border-bottom: 1px solid var(--line); }
+    .brand .links a:hover { color: var(--ink); }
+    body.story-mode .brand .links, body.whatif-mode .brand .links { display: none; }
     .clock { position: absolute; top: 20px; right: 24px; text-align: right; pointer-events: none; min-width: 220px; }
     .clock .storm { font-size: 13px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.12em; }
     .clock .when { font-family: 'IBM Plex Mono', monospace; font-size: 18px; margin-top: 4px; }
