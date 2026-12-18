@@ -16,6 +16,7 @@ const WALL: u32 = 0u;
 const OPEN: u32 = 1u;
 const ETA: u32 = 2u;
 const PERIODIC: u32 = 3u;
+const RADIATE: u32 = 4u;  // outgoing waves leave, the outside level comes in (characteristic)
 
 struct Params {
   nx: u32, ny: u32, order: u32, friction: u32,
@@ -84,6 +85,9 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
   var eta_bc = false;
   var edge = 0u;
   var layer = 0u;
+  var radiate = false;
+  var outward = 1.0;
+  var normal_x = true;
   if (i < 0 || i >= nx) {
     let west = i < 0;
     let kind = select(P.bc_east, P.bc_west, west);
@@ -94,10 +98,13 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
       ii = select(i - nx, i + nx, west);
     } else {
       ii = select(nx - 1, 0, west);
-      if (kind == ETA) {
+      if (kind == ETA || kind == RADIATE) {
         eta_bc = true;
         edge = select(u32(P.ny) + u32(j), u32(j), west);
         layer = select(u32(i - nx), u32(-1 - i), west);
+        radiate = kind == RADIATE;
+        outward = select(1.0, -1.0, west);
+        normal_x = true;
       }
     }
   }
@@ -111,10 +118,13 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
       jj = select(j - ny, j + ny, south);
     } else {
       jj = select(ny - 1, 0, south);
-      if (kind == ETA) {
+      if (kind == ETA || kind == RADIATE) {
         eta_bc = true;
         edge = 2u * P.ny + select(P.nx + u32(i), u32(i), south);
         layer = select(u32(j - ny), u32(-1 - j), south);
+        radiate = kind == RADIATE;
+        outward = select(1.0, -1.0, south);
+        normal_x = false;
       }
     }
   }
@@ -131,6 +141,23 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
       let wet = c.h > H_DRY;
       c.u = select(0.0, BND[(2u + layer) * n_edge + edge], wet);
       c.v = select(0.0, BND[(4u + layer) * n_edge + edge], wet);
+    } else if (radiate) {
+      // characteristic boundary (mirrors ref/swe.py): the outgoing invariant u_n + 2c from
+      // the edge cell, the incoming -2c from the outside sea at rest at BND
+      let outside = BND[edge];
+      let un_in = outward * select(c.v, c.u, normal_x);
+      let c_in = sqrt(G * c.h);
+      let h_ext = max(outside - c.z, 0.0);
+      let c_ext = sqrt(G * h_ext);
+      let r_out = un_in + 2.0 * c_in;
+      let r_in = -2.0 * c_ext;
+      var un_g = 0.5 * (r_out + r_in);
+      let cg = max(0.25 * (r_out - r_in), 0.0);
+      var h_g = cg * cg / G;
+      if (c.h <= H_DRY) { h_g = h_ext; un_g = 0.0; }
+      c.h = h_g;
+      c.eta = h_g + c.z;
+      if (normal_x) { c.u = outward * un_g; } else { c.v = outward * un_g; }
     } else {
       c.eta = max(BND[edge], c.z);
       c.h = c.eta - c.z;

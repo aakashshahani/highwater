@@ -19,7 +19,11 @@ Scheme
   atmospheric pressure gradient, Manning friction.
 
 Boundary conditions per edge: "wall", "open" (zero gradient), "eta" (prescribed
-surface, velocity zero gradient), "periodic".
+surface, velocity zero gradient), "radiate" (outgoing waves leave, the outside sea
+level comes in: characteristic boundary), "periodic".
+
+"eta" holds the edge at the given level and so reflects almost all of an outgoing wave
+(80% measured); open-sea edges use "radiate", which lets it out (tests).
 """
 from __future__ import annotations
 
@@ -34,7 +38,7 @@ H_DRY = 1e-6      # m: below this a cell has no velocity
 H_WIND = 0.05     # m: wind stress ramps in over this depth so a wetting front isn't flung
 NG = 2            # ghost cells per side
 
-Edge = str  # "wall" | "open" | "eta" | "periodic"
+Edge = str  # "wall" | "open" | "eta" | "radiate" | "periodic"
 
 
 @dataclass
@@ -43,7 +47,7 @@ class Boundary:
     east: Edge = "wall"
     south: Edge = "wall"
     north: Edge = "wall"
-    # prescribed surface for "eta" edges: f(t, edge) -> array along the edge (or scalar)
+    # outside surface for "eta" and "radiate" edges: f(t, edge) -> array along the edge (or scalar)
     eta: Callable[[float, str], np.ndarray | float] | None = None
 
 
@@ -119,16 +123,41 @@ class Model:
         zp = self.zp
         etap = hp + zp
         for edge in ("west", "east", "south", "north"):
-            if getattr(self.bc, edge) != "eta":
+            kind = getattr(self.bc, edge)
+            if kind not in ("eta", "radiate"):
                 continue
-            ghost, _, _ = self._slices(edge)
+            ghost, _, inner = self._slices(edge)
             target = self.bc.eta(t, edge) if self.bc.eta else 0.0
             target = np.asarray(target, dtype=np.float64)
             if target.ndim == 1:  # one value per cell along the edge
                 target = np.pad(target, NG, mode="edge")
-                target = target[None, :] if edge in ("south", "north") else target[:, None]
-            etap[ghost] = np.maximum(target, zp[ghost])
-            hp[ghost] = etap[ghost] - zp[ghost]
+            else:
+                target = np.full(hp[inner].shape, float(target))
+            if kind == "eta":
+                t2 = target[None, :] if edge in ("south", "north") else target[:, None]
+                etap[ghost] = np.maximum(t2, zp[ghost])
+                hp[ghost] = etap[ghost] - zp[ghost]
+                continue
+            # characteristic boundary: the outgoing Riemann invariant u_n + 2c comes from the
+            # edge cell, the incoming one -2c from the outside sea at rest at `target`
+            sign = -1.0 if edge in ("west", "south") else 1.0
+            normal = up if edge in ("west", "east") else vp
+            h_in = hp[inner]
+            un_in = sign * normal[inner]
+            z_e = zp[inner]
+            c_in = np.sqrt(G * h_in)
+            c_ext = np.sqrt(G * np.maximum(target - z_e, 0.0))
+            r_out = un_in + 2.0 * c_in
+            r_in = -2.0 * c_ext
+            un_g = 0.5 * (r_out + r_in)
+            h_g = np.maximum(0.25 * (r_out - r_in), 0.0) ** 2 / G
+            dry = h_in <= H_DRY  # nothing to radiate from a dry edge cell: hold the outside level
+            h_g = np.where(dry, np.maximum(target - z_e, 0.0), h_g)
+            un_g = np.where(dry, 0.0, un_g)
+            col = (lambda a: a[None, :]) if edge in ("south", "north") else (lambda a: a[:, None])
+            hp[ghost] = col(h_g)
+            etap[ghost] = hp[ghost] + zp[ghost]
+            normal[ghost] = col(sign * un_g)
         return etap, hp, up, vp
 
 

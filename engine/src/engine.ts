@@ -5,8 +5,8 @@
 // submits even with a one-line kernel.)
 import SWE_WGSL from './swe.wgsl?raw';
 
-export type Edge = 'wall' | 'open' | 'eta' | 'periodic';
-const EDGE_CODE: Record<Edge, number> = { wall: 0, open: 1, eta: 2, periodic: 3 };
+export type Edge = 'wall' | 'open' | 'eta' | 'radiate' | 'periodic';
+const EDGE_CODE: Record<Edge, number> = { wall: 0, open: 1, eta: 2, periodic: 3, radiate: 4 };
 
 export interface GridSpec {
   nx: number;

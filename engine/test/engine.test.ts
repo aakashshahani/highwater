@@ -29,8 +29,9 @@ afterAll(async () => { await harness?.close(); });
 
 async function run(fx: Fixture) {
   const needsEta = Object.values(fx.bc).includes('eta');
+  const needsZero = Object.values(fx.bc).includes('radiate');
   const out = await harness.page.evaluate((input) => window.runFixture(input),
-    { ...fx, bndEta: needsEta ? 0.5 : undefined } as never) as { eta: string; hu: string; hv: string; t: number; steps: number };
+    { ...fx, bndEta: needsEta ? 0.5 : needsZero ? 0 : undefined } as never) as { eta: string; hu: string; hv: string; t: number; steps: number };
   return { eta: f32(out.eta), hu: f32(out.hu), hv: f32(out.hv), t: out.t, steps: out.steps, z: f32(fx.z) };
 }
 
@@ -94,7 +95,16 @@ describe('engine vs reference solver', () => {
     await expect(harness.page.evaluate((input) => window.runFixture(input), bad as never)).rejects.toThrow(/unhealthy/);
   });
 
-  for (const name of ['wind_channel', 'inertial', 'barometer', 'eta_boundary']) {
+  it('lets an outgoing wave leave through a radiating edge (reference reflects 0%)', async () => {
+    const fx = load('radiate_boundary');
+    const r = await run({ ...fx, bc: fx.bc } as Fixture);
+    let reflected = 0;
+    for (let i = fx.nx / 2; i < fx.nx; i++) reflected = Math.max(reflected, Math.abs(r.eta[fx.nx + i]));
+    expect(reflected / 0.1).toBeLessThan(0.01);
+    expect(l1(r.eta.slice(fx.nx, 2 * fx.nx).map(Math.abs), f32(fx.ref.eta).slice(fx.nx, 2 * fx.nx).map(Math.abs)) || 0).toBeLessThan(1);
+  });
+
+  for (const name of ['wind_channel', 'inertial', 'barometer', 'eta_boundary', 'radiate_boundary']) {
     it(`${name}: matches the reference`, async () => {
       const fx = load(name);
       const r = await run(fx);

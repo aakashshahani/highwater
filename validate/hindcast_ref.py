@@ -62,7 +62,7 @@ def main(storm: str) -> None:
     f = 2 * 7.2921e-5 * np.sin(np.radians(lat))
     model = Model(
         z=z, dx=meta["dx"], dy=meta["dx"],
-        bc=Boundary(west="eta", east="eta", south="eta", north="wall", eta=ib),
+        bc=Boundary(west="radiate", east="radiate", south="radiate", north="wall", eta=ib),
         forcing=Forcing(wind_stress=lambda t: (forcing_at(t)["tx"], forcing_at(t)["ty"]),
                         pressure=lambda t: forcing_at(t)["p"], coriolis=f, manning=MANNING_SEA),
     )

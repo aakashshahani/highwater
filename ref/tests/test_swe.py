@@ -115,6 +115,34 @@ def test_mass_is_conserved_exactly_in_a_closed_basin_with_drying():
     assert np.min(eta - z) >= 0
 
 
+# ---------------------------------------------------------------- open boundaries
+
+@pytest.mark.parametrize("east,most", [("radiate", 0.03), ("eta", 1.0), ("wall", 1.0)])
+def test_an_outgoing_wave_leaves_through_a_radiating_edge(east, most):
+    """A pulse runs east and out. Whatever is left in the east half afterwards is
+    reflection: a radiating edge must pass the wave; a held level or a wall bounces it."""
+    n, dx, depth = 400, 1000.0, 50.0
+    x = (np.arange(n) + 0.5) * dx
+    m = Model(z=np.full((3, n), -depth), dx=dx, dy=dx, bc=Boundary(west="wall", east=east, eta=lambda t, e: 0.0))
+    eta0 = np.tile(0.2 * np.exp(-((x - 300e3) / 10e3) ** 2), (3, 1))
+    eta, *_ = m.run(eta0.copy(), 0 * eta0, 0 * eta0, t_end=200e3 / np.sqrt(G * depth))
+    reflected = np.abs(eta[1, x > 200e3]).max() / 0.1
+    if east == "radiate":
+        assert reflected < most, f"reflected {reflected:.1%}"
+    else:
+        assert reflected > 0.5  # the comparison: these edges really do bounce it back
+
+
+def test_a_radiating_edge_brings_the_outside_level_in():
+    """Raise the outside sea level by 0.3 m: the basin fills to it and stays there."""
+    n, dx, depth = 60, 500.0, 10.0
+    m = Model(z=np.full((3, n), -depth), dx=dx, dy=dx, bc=Boundary(west="wall", east="radiate", eta=lambda t, e: 0.3),
+              forcing=Forcing(manning=0.03))
+    eta = np.zeros((3, n))
+    eta, hu, hv, _, _ = m.run(eta, 0 * eta, 0 * eta, t_end=6 * 3600.0)
+    assert np.allclose(eta, 0.3, atol=0.01)
+
+
 # ---------------------------------------------------------------- forcing
 
 def test_steady_wind_setup_matches_the_balance_of_wind_and_surface_slope():

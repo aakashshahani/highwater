@@ -142,7 +142,7 @@ window.runNested = async (input) => {
     sim.setState(z.map((zz) => Math.max(0, zz)));
     return { sim, z, lat, lon: f32(g.lon) };
   };
-  const P = await make(input.parent, { west: 'eta', east: 'eta', south: 'eta', north: 'wall' });
+  const P = await make(input.parent, { west: 'radiate', east: 'radiate', south: 'radiate', north: 'wall' });
   const C = await make(input.child, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, true);
   let ps: { destroy(): void };
   let cs: { destroy(): void };

@@ -114,6 +114,14 @@ def main():
     eta = np.maximum(np.zeros_like(m.z), m.z)
     save("eta_boundary", m, eta, 0 * eta, 0 * eta, 600.0)
 
+    # a pulse leaving through a radiating edge (outside level 0): almost nothing comes back
+    n, dx, depth = 400, 1000.0, 50.0
+    x = (np.arange(n) + 0.5) * dx
+    m = channel(n, dx, np.full(n, -depth))
+    m.bc = Boundary(west="wall", east="radiate", south="wall", north="wall", eta=lambda t, edge: 0.0)
+    eta = np.tile(0.2 * np.exp(-((x - 300e3) / 10e3) ** 2), (3, 1))
+    save("radiate_boundary", m, eta, 0 * eta, 0 * eta, 200e3 / np.sqrt(G * depth))
+
 
 def storm_fixture(drag_law: str = "garratt_cap", name: str = "storm_helene"):
     """Pressure and wind stress from the reference storm at sample points and times."""

@@ -119,7 +119,7 @@ let out: { times: number[]; series: number[][]; steps: number[]; ms: number; eta
 if (grids.length === 1) {
   const r = (await harness.page.evaluate((input) => window.runHindcast(input), {
     nx: shelf.meta.nx, ny: shelf.meta.ny, dx: shelf.meta.dx, z: b64(shelf.z), lat: b64(shelf.lat), lon: b64(shelf.lon),
-    manning: MANNING, bc: { west: 'eta', east: 'eta', south: 'eta', north: 'wall' }, asset, epoch0: t0,
+    manning: MANNING, bc: { west: 'radiate', east: 'radiate', south: 'radiate', north: 'wall' }, asset, epoch0: t0,
     tEnd: t1 - t0, every: 600, probes: probesOn(0), ramp: RAMP_S, closed: process.env.CLOSED === '1',
   } as never)) as { times: number[]; probes: number[][]; etaMax: string; steps: number; ms: number; volume: number[] };
   out = { times: r.times, series: r.probes, steps: [r.steps], ms: r.ms, etaMax: r.etaMax };

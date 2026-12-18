@@ -23,7 +23,7 @@ named. Open items are listed as open, never left out.
 - [x] GPU matches the float64 reference on every test case, and on a full Helene run to the centimetre at every gauge
 - [x] Convergence (`validate/convergence.md`): forcing every 60 s, CFL 0.30 and a 1.25 km Gulf grid change no Tampa Bay gauge by more than 2 cm in Helene or Ian; a 100 m bay grid changes four of five gauges by at most 2 cm. East Bay is not converged (0.40 m, 0.28 m) and is left out of averages under a fixed 5 cm rule
 - [x] Ian's set-down shortfall is not resolution: St. Petersburg reads -1.49 m on every grid (measured -2.06 m)
-- [ ] Open boundaries: no spurious reflection (wave leaving the domain)
+- [x] Open boundaries: the held-level edge first used on the Gulf grid reflected 80% of an outgoing wave (measured); open-sea edges now radiate (characteristic boundary: outgoing invariant from inside, incoming from the outside sea at the inverse barometer), reflecting 0.00% in the reference and under 1% on the GPU, while still bringing a raised outside level in (`ref/tests/test_swe.py`, `engine/test/engine.test.ts`)
 - [ ] Known limit documented: the cell against a wall keeps a small velocity under steady wind
 
 ## Storm
@@ -53,7 +53,8 @@ named. Open items are listed as open, never left out.
 - [x] Repeatability: three Helene runs are bit-for-bit identical (series, max-surface field, step counts)
 - [x] Tuning on Helene only; held-out storms run once; rule changes disclosed with the earlier run kept
 - [x] A fresh test set locked before further physics changes (`validate/LOCKED_TEST_SET.md`)
-- [ ] High-water marks (USGS STN) for inundation, with the still-water baseline
+- [ ] **Blocked:** high-water marks. USGS STN (stn.wim.usgs.gov, apps.usgs.gov/stnweb) answers 403 "Access forbidden" to scripts and to a real browser (checked 2026-12-18); no other official copy of the Helene marks found. Retry later
+- [x] Over-land wind: in HRRR mode the weather model already slows wind over land; the parametric storm does not (stated as a limit of what-if runs)
 - [ ] Initial water level from the observed pre-storm level for inundation runs
 
 ## Engine runtime guards
