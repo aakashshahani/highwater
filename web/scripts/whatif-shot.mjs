@@ -19,11 +19,13 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.setViewport({ width: 1440, height: 900 });
 const errors = [];
-page.on('pageerror', (e) => errors.push(e.message));
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => { errors.push(e.message); console.error('[page error]', e.message); });
+page.on('console', (m) => { if (m.type() === 'error') { errors.push(m.text()); console.error('[page]', m.text().slice(0, 400)); } });
 const t0 = Date.now();
 await page.goto(`http://localhost:${server.httpServer.address().port}/?whatif=${storm}&north=${north}`);
-await page.waitForFunction(() => document.querySelector('.card.whatif')?.textContent?.includes('Done'), { timeout: 3_000_000, polling: 1000 });
+// done (the map toggle appears), or stopped with an error on the page (the status line)
+await page.waitForFunction(() => document.querySelector('.card.whatif [data-view]') || document.querySelector('.status.error'),
+  { timeout: 3_000_000, polling: 1000 });
 await new Promise((r) => setTimeout(r, 2500));
 const file = join(out, `whatif_${storm}_${north}.png`);
 await page.screenshot({ path: file });
