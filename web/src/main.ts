@@ -12,6 +12,8 @@ import { type Checkpoint, type Grid, loadCheckpoint, loadGrid, loadJSON } from '
 import { Hud } from './ui/hud';
 import { type GaugeMark, Overlay, type TrackPoint } from './ui/overlay';
 import { toUTM17 } from './geo';
+import { helene, Story, type StoryData, type StoryGauge } from './story/story';
+import { clockText, trackAt } from './story/track';
 
 const STORMS: Record<string, { name: string; start: string; end: string }> = {
   'helene-2024': { name: 'Helene', start: '2024-09-25T00:00:00Z', end: '2024-09-27T18:00:00Z' },
@@ -145,10 +147,12 @@ async function main() {
       : VIEWS[params.get('view') ?? 'gulf'] ?? VIEWS.gulf;
     const camera = new Camera(canvas, start);
 
-    let id = params.get('storm') ?? 'helene-2024';
+    // ?story: the scrolling story (Helene, from the hour-36 checkpoint)
+    const storyMode = params.has('story');
+    let id = storyMode ? 'helene-2024' : params.get('storm') ?? 'helene-2024';
     if (!STORMS[id]) id = 'helene-2024';
     // ?from=<hour>: start from the saved model state at that hour of the storm (story mode)
-    const fromHour = params.has('from') ? Number(params.get('from')) : NaN;
+    const fromHour = storyMode ? 36 : params.has('from') ? Number(params.get('from')) : NaN;
     const checkpoint = Number.isFinite(fromHour) ? await loadCheckpoint(id, fromHour, shelf, bay) : undefined;
     let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id, checkpoint);
     let wind: WindStreaks | null = null;
@@ -228,10 +232,43 @@ async function main() {
     hud.setPlaying(true);
     hud.status('');
 
+    let story: Story | null = null;
+    let probes: StoryGauge[] = [];
+    const model = new Map<string, number>();
+    let reading = false;
+    let lastShow = 0;
+    if (storyMode) {
+      document.body.classList.add('story-mode');
+      const data = await loadJSON<StoryData>(`story/${id}.json`);
+      probes = data.gauges.filter((g) => g.grid === 'bay');
+      const at = (la: number, lo: number): [number, number] => { const [x, y] = toUTM17(la, lo); return [x - cx, y - cy]; };
+      story = new Story(document.getElementById('story')!, helene(data, at), `
+        <h2>That was Helene, computed on your device</h2>
+        <p>Every frame came from the model running here: the same code and settings that were checked
+          against tide gauges in four hurricanes.</p>
+        <p><a class="button" href="?storm=helene-2024">Explore the storms</a></p>`);
+      speed = 21600;   // in the story the scroll sets the pace; the model runs as fast as it can
+    }
+
     const loop = (now: number) => {
       const dtReal = Math.min((now - last) / 1000, 0.1);
       last = now;
-      if (playing) target = Math.min(run.duration, stopAt, target + speed * dtReal);
+      if (story) {
+        const f = story.frame();
+        camera.flyTo(f.camera);
+        target = Math.min(run.duration, Math.max(target, f.hour * 3600));
+        if (now - lastShow > 250) {
+          lastShow = now;
+          if (!reading && probes.length) {
+            reading = true;
+            run.bay.readCells(probes.map((g) => g.cell))
+              .then((v) => probes.forEach((g, i) => model.set(g.id, v[i])))
+              .catch((e) => console.error(e))
+              .finally(() => { reading = false; });
+          }
+          story.show({ t: simT, model, track: trackAt(storm, run.epoch0 + simT) }, (t) => clockText(run.epoch0 + t));
+        }
+      } else if (playing) target = Math.min(run.duration, stopAt, target + speed * dtReal);
       // never ask for more than the GPU can deliver: keep within half a second of play
       target = Math.min(target, simT + speed * 0.5);
       const enc = device.createCommandEncoder();

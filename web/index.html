@@ -8,7 +8,7 @@
   <meta name="description" content="A hurricane's storm surge, computed live on your GPU: the storm's wind and pressure push the Gulf into Tampa Bay. Checked against tide gauges from four real hurricanes.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg: #03040a; --ink: #e8eef6; --dim: #8a97a8; --faint: #4b5666; --accent: #5ad7ff;
@@ -44,11 +44,41 @@
       .controls { left: 16px; right: 16px; transform: none; bottom: 96px; flex-wrap: wrap; justify-content: center; border-radius: 18px; }
       .controls .transport { border-left: 0; padding-left: 0; }
     }
+    /* story mode: the page scrolls over the map; the map follows the scroll */
+    #story { display: none; }
+    body.story-mode #story { display: block; position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    body.story-mode .controls { display: none; }
+    .chapter { min-height: 240vh; padding: 0 24px; }
+    .chapter.end { min-height: 110vh; }
+    .card { position: sticky; top: 18vh; max-width: 400px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+      padding: 20px 22px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); font-size: 15px; line-height: 1.55; }
+    .card h2 { font-family: Newsreader, Georgia, serif; font-weight: 500; font-size: 30px; line-height: 1.15; margin: 0 0 12px; letter-spacing: -0.01em; }
+    .card p { margin: 0 0 12px; color: #cdd6e2; }
+    .card .big { font-size: 18px; color: var(--ink); }
+    .card .num { font-family: 'IBM Plex Mono', monospace; color: var(--ink); }
+    .card .fine { font-size: 12px; color: var(--dim); line-height: 1.5; }
+    .card .faint { color: var(--faint); font-size: 12px; }
+    .card table.gauges { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 14px; }
+    .card table.gauges thead td { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; padding-bottom: 4px; }
+    .card table.gauges td { padding: 4px 0; border-bottom: 1px solid var(--line); }
+    .card table.gauges td.num { text-align: right; width: 76px; }
+    .card table.gauges thead td:not(:first-child) { text-align: right; }
+    .card a.button { display: inline-block; margin-top: 4px; padding: 9px 16px; border-radius: 999px; background: var(--ink); color: var(--bg); text-decoration: none; font-weight: 500; font-size: 14px; }
+    .computing { position: fixed; top: 92px; right: 24px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--accent);
+      opacity: 0; transition: opacity 0.4s; pointer-events: none; }
+    .computing.on { opacity: 1; }
+    @media (max-width: 640px) {
+      .chapter { padding: 0 12px; }
+      .card { top: auto; bottom: 0; max-width: none; margin-top: 62vh; font-size: 14px; padding: 16px 18px; }
+      .card h2 { font-size: 24px; }
+      .computing { top: 64px; right: 16px; }
+    }
   </style>
 </head>
 <body>
   <canvas id="view"></canvas>
   <canvas id="overlay"></canvas>
+  <div id="story"></div>
   <div id="hud"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
