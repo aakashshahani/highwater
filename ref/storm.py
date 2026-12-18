@@ -33,8 +33,8 @@ class StormParams:
     cd_cap: float = 0.0025         # drag coefficient ceiling at high wind (Powell et al. 2003)
     b_min: float = 1.0
     b_max: float = 2.5
-    # "radii": Holland (2010) profile fitted per quadrant to NHC's wind radii (like ADCIRC's GAHM);
-    # "holland1980": the classic profile from max wind and pressure alone.
+    # "radii": per quadrant, a profile through the eyewall max and NHC's 64/50/34 kt radii
+    # (the information ADCIRC's GAHM fits to); "holland1980": max wind and pressure alone.
     wind_model: str = "radii"
 
 
@@ -48,7 +48,7 @@ class TrackState:
     rmw: float        # m
     vt_east: float    # forward motion, m/s
     vt_north: float
-    # Holland (2010) shape per quadrant NE, SE, SW, NW: inner B, outer exponent xn, radius rn (m)
+    # vortex speed table per quadrant (NE, SE, SW, NW) at PROFILE_R, from NHC's radii
     shape: np.ndarray | None = None
 
 
@@ -68,12 +68,13 @@ class Track:
         self.rmw = np.array([f["rmw_m"] for f in fixes])
         self._lat = PchipInterpolator(self.t, self.lat)
         self._lon = PchipInterpolator(self.t, self.lon)
-        self.shape = np.array([self._fit(f, ti) for f, ti in zip(fixes, self.t, strict=True)])  # (n, 4, 3)
+        # per fix: (4 quadrants, len(PROFILE_R)) vortex speed table
+        self.shape = np.array([self._fit(f, ti) for f, ti in zip(fixes, self.t, strict=True)])
 
     def _fit(self, fix: dict, t: float) -> np.ndarray:
         vt_e, vt_n = self._motion(t, float(self._lat(t)))
         vm = max(fix["vmax_ms"] - self.params.trans_factor * np.hypot(vt_e, vt_n), 0.5 * fix["vmax_ms"])
-        return fit_quadrants(vm, fix["rmw_m"], fix["radii_m"], vt_e, vt_n, self.params)
+        return quadrant_profiles(vm, fix["rmw_m"], fix["radii_m"], vt_e, vt_n, self.params)
 
     def _motion(self, t: float, lat: float) -> tuple[float, float]:
         dlat, dlon = float(self._lat(t, 1)), float(self._lon(t, 1))  # degrees per second
@@ -126,8 +127,7 @@ def fields(state: TrackState, lat: np.ndarray, lon: np.ndarray, params: StormPar
     vg = np.sqrt(b * dp / RHO_AIR * x * np.exp(-x) + (0.5 * r * f) ** 2) - 0.5 * r * np.abs(f)
     if params.wind_model == "radii" and state.shape is not None:
         bearing = np.arctan2(dx, dy)  # radians clockwise from north
-        bq, xq, rq = (_azimuthal(state.shape[:, i], bearing) for i in range(3))
-        speed = holland2010(r, v_sym_max, state.rmw, bq, xq, rq)
+        speed = profile_speed(state.shape, r, bearing)
         vg = speed / params.bl_factor
     else:
         speed = params.bl_factor * vg
@@ -174,73 +174,81 @@ def radius_of_wind(state: TrackState, threshold: float, bearing_deg: float, para
     return float(rs[above[-1]]) if above.size else 0.0
 
 
-# ---------------------------------------------------------------- Holland (2010) fitted to radii
+# ---------------------------------------------------------------- profile through NHC's radii
 
 QUADRANT_BEARINGS = np.radians([45.0, 135.0, 225.0, 315.0])
+# radii at which each quadrant's profile is tabulated (log spaced, 1 km to 2000 km)
+PROFILE_R = np.geomspace(1.0e3, 2.0e6, 96)
+CORE_B = 1.5  # shape of the eye inside the radius of max wind (Holland 1980 core)
 
 
-def holland2010(r, vm, rm, b, xn, rn):
-    """Holland, Belanger & Fritz (2010) surface wind profile.
+def radii_profile(vm: float, rm: float, knots: list[tuple[float, float]]) -> np.ndarray:
+    """Symmetric 1-minute surface wind at PROFILE_R for one quadrant.
 
-    V = Vm [ (Rm/r)^B exp(1 - (Rm/r)^B) ]^x, with x = 0.5 inside Rm and rising (or
-    falling) linearly to xn at rn outside it. It peaks at Rm with speed Vm for any
-    B; B sets the core's width and xn how slowly the outer winds decay."""
-    r = np.maximum(r, 1.0)
-    y = (rm / r) ** b
-    base = np.clip(y * np.exp(1.0 - y), 1e-30, None)
-    frac = np.clip((r - rm) / np.maximum(rn - rm, 1.0), 0.0, 1.0)
-    x = np.where(r <= rm, 0.5, 0.5 + (xn - 0.5) * frac)
-    return vm * base ** x
+    Inside rm: a Holland (1980) core peaking at vm. Outside: a power law
+    V ~ r^-a through each (radius, speed) knot in turn, extended past the last
+    knot with the last segment's exponent. Passing through NHC's radii exactly
+    and decaying between them, it always weakens outward."""
+    pts = [(rm, vm)]
+    for r, v in sorted(knots):
+        if r > pts[-1][0] and v < pts[-1][1]:
+            pts.append((r, v))
+    r = PROFILE_R
+    y = (rm / r) ** CORE_B
+    core = vm * np.sqrt(np.clip(y * np.exp(1.0 - y), 0.0, None))
+    out = np.where(r <= rm, core, 0.0)
+    if len(pts) == 1:  # no radii: a Holland (1980)-like decay outside too
+        return np.where(r <= rm, core, core)
+    exps = [np.log(v0 / v1) / np.log(r1 / r0) for (r0, v0), (r1, v1) in zip(pts[:-1], pts[1:], strict=True)]
+    for (r0, v0), a, nxt in zip(pts[:-1], exps, pts[1:] + [(np.inf, 0.0)], strict=False):
+        seg = (r > r0) & (r <= nxt[0])
+        out = np.where(seg, v0 * (r0 / r) ** a, out)
+    r_last, v_last = pts[-1]
+    out = np.where(r > r_last, v_last * (r_last / r) ** exps[-1], out)
+    return out
 
 
-def _azimuthal(q: np.ndarray, bearing: np.ndarray) -> np.ndarray:
-    """Periodic linear interpolation of four quadrant values (NE, SE, SW, NW) by bearing."""
-    pos = (np.mod(bearing - QUADRANT_BEARINGS[0], 2 * np.pi)) / (np.pi / 2)  # 0 at NE, 1 at SE ...
-    i = np.floor(pos).astype(int) % 4
-    w = pos - np.floor(pos)
-    return (1 - w) * q[i] + w * q[(i + 1) % 4]
+def quadrant_profiles(vm: float, rm: float, radii: dict, vt_e: float, vt_n: float,
+                      params: StormParams) -> np.ndarray:
+    """(4, len(PROFILE_R)) symmetric profiles, one per quadrant (NE, SE, SW, NW).
 
-
-def fit_quadrants(vm: float, rm: float, radii: dict, vt_e: float, vt_n: float, params: StormParams) -> np.ndarray:
-    """Fit (B, xn, rn) in each quadrant so the profile passes through NHC's radii.
-
-    NHC radii describe the total wind, forward motion included; the motion's share at
-    each quadrant is removed first so the fit describes the symmetric vortex, which
-    fields() then adds the motion back to. Quadrants without radii get a default shape."""
-    from scipy.optimize import least_squares
-
-    out = np.empty((4, 3))
+    NHC radii describe the total wind, forward motion included. fields() adds
+    trans_factor * motion * (V / Vm) to the vortex, so at a radius where the total
+    is the threshold the vortex alone is threshold / |d + k m / Vm|, d being the
+    vortex's wind direction there; that is the knot used."""
     rot = np.radians(-params.trans_rotation_deg)
     mx = vt_e * np.cos(rot) - vt_n * np.sin(rot)
     my = vt_e * np.sin(rot) + vt_n * np.cos(rot)
+    a = np.radians(params.inflow_deg)
+    k = params.trans_factor / max(vm, 1.0)
+    out = np.empty((4, PROFILE_R.size))
     for q, theta in enumerate(QUADRANT_BEARINGS):
-        # counter-clockwise tangent at this bearing (east, north components)
+        e_e, e_n = np.sin(theta), np.cos(theta)
         t_e, t_n = -np.cos(theta), np.sin(theta)
-        along = params.trans_factor * (mx * t_e + my * t_n)
-        points = []
-        for thr, quads in radii.items():
-            rad = quads[q]
-            if rad <= 0 or rad <= rm:
-                continue
-            target = int(thr) * 0.514444  # NHC radii are 1-minute winds, like the profile
-            v_sym = target / (1.0 + along / max(vm, 1.0))
-            if v_sym < vm:
-                points.append((rad, v_sym))
-        if not points:
-            out[q] = (1.5, 0.5, 2.0 * rm)
-            continue
-        rn = max(p[0] for p in points)
-        rs = np.array([p[0] for p in points])
-        vs = np.array([p[1] for p in points])
-
-        def resid(par, rs=rs, vs=vs, rn=rn):
-            return np.log(holland2010(rs, vm, rm, par[0], par[1], rn) / vs)
-
-        if len(points) == 1:
-            sol = least_squares(lambda par, rs=rs, vs=vs, rn=rn: resid((1.5, par[0]), rs, vs, rn),
-                                x0=[0.5], bounds=([0.05], [2.0]))
-            out[q] = (1.5, sol.x[0], rn)
-        else:
-            sol = least_squares(resid, x0=[1.5, 0.5], bounds=([0.5, 0.05], [3.0, 2.0]))
-            out[q] = (sol.x[0], sol.x[1], rn)
+        d_e, d_n = t_e * np.cos(a) - e_e * np.sin(a), t_n * np.cos(a) - e_n * np.sin(a)
+        gain = np.hypot(d_e + k * mx, d_n + k * my)
+        knots = [(quads[q], int(thr) * 0.514444 / gain)
+                 for thr, quads in radii.items() if quads[q] > rm]
+        out[q] = radii_profile(vm, rm, knots)
     return out
+
+
+def _azimuthal_weights(bearing: np.ndarray):
+    """Indices and weights to blend the two quadrant profiles around a bearing."""
+    pos = np.mod(bearing - QUADRANT_BEARINGS[0], 2 * np.pi) / (np.pi / 2)  # 0 at NE, 1 at SE ...
+    i = np.floor(pos).astype(int) % 4
+    return i, (i + 1) % 4, pos - np.floor(pos)
+
+
+def profile_speed(profiles: np.ndarray, r: np.ndarray, bearing: np.ndarray) -> np.ndarray:
+    """Vortex speed at each point from the quadrant table (linear in log r, then by bearing)."""
+    lr = np.log(np.clip(r, PROFILE_R[0], PROFILE_R[-1]))
+    grid = np.log(PROFILE_R)
+    j = np.clip(np.searchsorted(grid, lr) - 1, 0, grid.size - 2)
+    wr = (lr - grid[j]) / (grid[j + 1] - grid[j])
+    i0, i1, wb = _azimuthal_weights(bearing)
+
+    def at(q):
+        return (1 - wr) * profiles[q, j] + wr * profiles[q, j + 1]
+
+    return (1 - wb) * at(i0) + wb * at(i1)

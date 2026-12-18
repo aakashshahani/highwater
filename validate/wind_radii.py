@@ -4,8 +4,8 @@ For every fix inside the domain, the distance at which the model's 1-minute
 surface wind falls below 34, 50 and 64 kt in each quadrant (NE, SE, SW, NW) is
 compared with the radius NHC analysed. Radii are not used to build the storm,
 so for the classic Holland (1980) storm this is an independent check of the wind
-profile. The "radii" storm is fitted to these radii, so its numbers are only the
-fit residual, not a test.
+profile. The "radii" storm is built through these radii, so its numbers are only a
+consistency check (forward motion and blending between quadrants), not a test.
 
     python validate/wind_radii.py   # prints a summary, writes validate/out/wind_radii.json
 """

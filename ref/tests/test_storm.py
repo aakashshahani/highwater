@@ -101,3 +101,31 @@ def test_the_model_storm_is_the_right_size_against_best_track_wind_radii():
     observed = np.array(fix["radii_m"]["64"])  # NE SE SW NW
     model = np.array([radius_of_wind(s, 64 * 0.514444, b, StormParams()) for b in (45, 135, 225, 315)])
     assert np.all(model > 0.4 * observed) and np.all(model < 2.5 * observed)
+
+
+@pytest.mark.skipif(not (TRACKS / "helene-2024.json").exists(), reason="run data/storms.py first")
+def test_the_radii_fitted_storm_passes_through_the_34_and_50_kt_radii():
+    """Each quadrant's profile is built through NHC's radii, so it should reproduce them
+    closely (forward motion is added back on top); the classic profile is far too compact."""
+    fixes = json.loads((TRACKS / "helene-2024.json").read_text())["fixes"]
+    fix = next(f for f in fixes if f["time"].startswith("2024-09-26T18:00"))
+    t = np.datetime64("2024-09-26T18:00").astype("datetime64[s]").astype(float)
+    fitted = Track(fixes, StormParams(wind_model="radii")).at(t)
+    classic = Track(fixes, StormParams(wind_model="holland1980")).at(t)
+    for kt in (34, 50):
+        observed = np.array(fix["radii_m"][str(kt)])
+        model = np.array([radius_of_wind(fitted, kt * 0.514444, b, StormParams()) for b in (45, 135, 225, 315)])
+        assert np.all(np.abs(model / observed - 1) < 0.2), (kt, model / observed)
+    r34_classic = radius_of_wind(classic, 34 * 0.514444, 45, StormParams(wind_model="holland1980"))
+    assert r34_classic < 0.7 * fix["radii_m"]["34"][0]
+
+
+@pytest.mark.skipif(not (TRACKS / "helene-2024.json").exists(), reason="run data/storms.py first")
+def test_fitted_winds_always_weaken_outward_from_the_eyewall():
+    from ref.storm import PROFILE_R
+    fixes = json.loads((TRACKS / "helene-2024.json").read_text())["fixes"]
+    track = Track(fixes, StormParams(wind_model="radii"))
+    for k in range(len(track.t)):
+        outside = PROFILE_R >= track.rmw[k]
+        for q in range(4):
+            assert np.all(np.diff(track.shape[k, q, outside]) <= 1e-9)
