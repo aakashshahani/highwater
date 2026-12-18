@@ -118,6 +118,22 @@ const gridInput = (g: Grid, level: number) => ({
   z: b64(g.z), lat: b64(g.lat), lon: b64(g.lon), manning: MANNING, probes: probesOn(level), cfl: CFL,
 });
 
+// The stamp: which code, settings and input files made this run. validate/summary.py
+// refuses runs without one, from uncommitted code, or from different code or settings.
+// The code's state is read before the run (a failed git call must not waste one) and again
+// after it: code that changed during the run makes the run dirty.
+function git(args: string): string {
+  for (let tries = 1; ; tries++) {
+    try { return execSync(`git ${args}`, { cwd: ROOT }).toString().trim(); } catch (e) {
+      if (tries >= 5) throw e;   // e.g. another git command holding the index lock
+      execSync(process.platform === 'win32' ? 'ping -n 3 127.0.0.1 >NUL' : 'sleep 2');
+    }
+  }
+}
+const SOURCE = 'engine/src engine/scripts engine/test ref data/*.py validate/*.py';
+const codeState = () => ({ commit: git('log -1 --format=%h -- engine/src engine/scripts data/*.py'), dirty: git(`status --porcelain -- ${SOURCE}`) !== '' });
+const before = codeState();
+
 const harness = await openHarness();
 console.log(`${storm} on ${grids.map((g) => `${g.meta.name} ${g.meta.nx}x${g.meta.ny}`).join(' + ')}, ${((t1 - t0) / 3600).toFixed(0)} h`);
 let out: { times: number[]; series: number[][]; steps: number[]; ms: number; etaMax: string };
@@ -184,18 +200,15 @@ for (const [i, g] of gauges.entries()) {
   rows.push({ id: g.id, name: g.name, grid: grids[where[i].level].meta.name, cell: where[i].cell, probe_km: where[i].km, peakObs, peakMod, lowObs, lowMod, rmse });
   console.log(`${g.id} ${grids[where[i].level].meta.name.padEnd(5)} ${g.name.slice(0, 24).padEnd(24)} surge peak obs ${peakObs.toFixed(2).padStart(5)} model ${peakMod.toFixed(2).padStart(5)} | low obs ${lowObs.toFixed(2).padStart(5)} model ${lowMod.toFixed(2).padStart(5)} | rmse ${rmse.toFixed(2)} | probe ${where[i].km.toFixed(1)} km`);
 }
-// The stamp: which code, settings and input files made this run. validate/summary.py
-// refuses runs without one, from uncommitted code, or from different code or settings.
-const git = (args: string) => execSync(`git ${args}`, { cwd: ROOT }).toString().trim();
-const sourceDirty = git('status --porcelain -- engine/src engine/scripts engine/test ref data/*.py validate/*.py') !== '';
 const fingerprint = (rel: string) => createHash('sha256').update(readFileSync(join(ROOT, rel))).digest('hex').slice(0, 16);
 // `commit` is the last commit that changed the code that makes a run (the engine and this
 // script, the data pipeline), so commits elsewhere (pages, docs) during a batch of runs do
 // not split it; `head` is where the repository was.
+const after = codeState();
 const stamp = {
-  commit: git('log -1 --format=%h -- engine/src engine/scripts data/*.py'),
+  commit: before.commit,
   head: git('rev-parse --short HEAD'),
-  dirty: sourceDirty,
+  dirty: before.dirty || after.dirty || after.commit !== before.commit,
   settings: { manning: MANNING, ramp_s: RAMP_S, cd_cap: asset.params.cd_cap, drag_law: asset.params.drag_law ?? 'garratt_cap', quant_s: QUANT, cfl: CFL, chunk_s: CHUNK,
               parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH, forcing: FORCING },
   inputs: Object.fromEntries([
