@@ -111,7 +111,9 @@ export class StormForcing {
     const uniform = this.buffer(new Uint8Array(params), GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const trackBuf = this.buffer(track);
     const profBuf = this.buffer(decodeF32(storm.profiles));
-    const stateBuf = this.buffer(48, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC);
+    const stateBuf = this.buffer(64, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC);
+    // last forcing time far in the past, so the first pass always computes the fields
+    this.device.queue.writeBuffer(stateBuf, 48, new Float32Array([-3.0e38, 0, 0, 0]));
     this.stateBuf = stateBuf;
     const geoBuf = this.buffer(geo);
 
@@ -122,7 +124,7 @@ export class StormForcing {
     const sb = this.sim.buffers;
     const all: Record<number, GPUBuffer> = { 0: uniform, 1: sb.ctl, 2: trackBuf, 3: profBuf, 4: stateBuf, 5: geoBuf, 6: sb.F, 7: sb.BND };
     const uses: Record<string, number[]> = {
-      storm_state: [0, 1, 2, 4], storm_fields: [0, 3, 4, 5, 6], boundary_ib: [0, 6, 7],
+      storm_state: [0, 1, 2, 4], storm_fields: [0, 3, 4, 5, 6], boundary_ib: [0, 4, 6, 7],
     };
     for (const [entryPoint, bindings] of Object.entries(uses)) {
       const pipe = await this.device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });

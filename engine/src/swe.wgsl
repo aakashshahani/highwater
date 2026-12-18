@@ -540,9 +540,28 @@ fn advance() {
   if (ctl.dt > 0.0) { ctl.steps = ctl.steps + 1u; }
 }
 
+var<workgroup> st_max: array<f32, 256>;
+
+// Per-cell statistics, health checks, and the fastest wave speed for the next step's
+// time step (the state here is the next step's starting state).
 @compute @workgroup_size(16, 16)
-fn stats(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= P.nx || id.y >= P.ny) { return; }
+fn stats(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) li: u32) {
+  let inside = id.x < P.nx && id.y < P.ny;
+  var wave = 0.0;
+  if (inside) { wave = stats_cell(id); }
+  st_max[li] = wave;
+  workgroupBarrier();
+  var stride = 128u;
+  loop {
+    if (stride == 0u) { break; }
+    if (li < stride) { st_max[li] = max(st_max[li], st_max[li + stride]); }
+    workgroupBarrier();
+    stride = stride / 2u;
+  }
+  if (li == 0u) { atomicMax(&ctl.speed_bits, bitcast<u32>(st_max[0])); }
+}
+
+fn stats_cell(id: vec3u) -> f32 {
   let k = idx(id.x, id.y);
   let q = U0[k];
   let z = S[k].x;
@@ -557,4 +576,6 @@ fn stats(@builtin(global_invocation_id) id: vec3u) {
   if (h > P.wet_depth && s.z < 0.0) { s.z = ctl.t; }
   s.w = max(s.w, sqrt(vel(h, q.y) * vel(h, q.y) + vel(h, q.z) * vel(h, q.z)));
   STATS[k] = s;
+  let c = sqrt(G * h);
+  return max((abs(vel(h, q.y)) + c) / P.dx, (abs(vel(h, q.z)) + c) / P.dy);
 }

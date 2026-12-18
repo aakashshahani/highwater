@@ -29,6 +29,7 @@ struct State {
   lat: f32, lon: f32, vt_e: f32, vt_n: f32,
   vmax: f32, pc: f32, pn: f32, rmw: f32,
   k: u32, w: f32, _a: f32, _b: f32,
+  last_tq: f32, changed: u32, _c: f32, _d: f32,  // fields are recomputed only when tq moves
 };
 
 @group(0) @binding(0) var<uniform> SP: StormParams;
@@ -49,6 +50,9 @@ fn storm_state() {
   // GPU compilers divide by multiplying with the reciprocal, so 108000 / 300 can land just
   // under 360; the small nudge keeps exact boundaries on the right side, as in float64
   var t = floor((ctl.t_stage + SP.quant_offset) / SP.quant + 1e-4) * SP.quant - SP.quant_offset;
+  // the storm only changes when the forcing clock ticks; until then F already holds it
+  ST.changed = select(0u, 1u, t != ST.last_tq);
+  ST.last_tq = t;
   let n = SP.n_fix;
   t = clamp(t, tr(0u, 0u), tr(n - 1u, 0u));
   var k = 0u;
@@ -123,7 +127,7 @@ fn table_speed(r: f32, bearing: f32) -> f32 {
 @compute @workgroup_size(256)
 fn storm_fields(@builtin(global_invocation_id) gid: vec3u) {
   let c = gid.x;
-  if (c >= SP.nx * SP.ny) { return; }
+  if (c >= SP.nx * SP.ny || ST.changed == 0u) { return; }
   let g = GEO[c];
   let lat = g.x;
   let lon = g.y;
@@ -184,7 +188,7 @@ fn boundary_ib(@builtin(global_invocation_id) gid: vec3u) {
   let e = gid.x;
   let nx = SP.nx;
   let ny = SP.ny;
-  if (e >= 2u * (nx + ny)) { return; }
+  if (e >= 2u * (nx + ny) || ST.changed == 0u) { return; }
   var cell: u32;
   if (e < ny) { cell = e * nx; }                                      // west, row e
   else if (e < 2u * ny) { cell = (e - ny) * nx + nx - 1u; }           // east

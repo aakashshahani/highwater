@@ -50,6 +50,8 @@ const b64 = (a: Float32Array) => {
 
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 const device = await adapter!.requestDevice();
+// any WebGPU validation error fails loudly in the test output instead of silently skipping work
+device.addEventListener('uncapturederror', (e) => console.error('WebGPU:', (e as GPUUncapturedErrorEvent).error.message));
 window.adapterInfo = `${adapter!.info.vendor} ${adapter!.info.architecture} ${adapter!.info.description}`;
 
 window.runFixture = async (fx) => {

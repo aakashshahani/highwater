@@ -235,8 +235,9 @@ export class Simulation {
     const cx = Math.ceil(this.nx / 16);  // fused stages: one 16x16 group per tile of cells
     const cy = Math.ceil(this.ny / 16);
     const pass = encoder.beginComputePass();
+    // the first step's wave speed is measured here; each later one by the stats pass before it
+    this.dispatch(pass, 'speed', 0, cells);
     for (let s = 0; s < count; s++) {
-      this.dispatch(pass, 'speed', 0, cells);
       this.dispatch(pass, 'clock', 0, 1);
       for (const pre of this.preStage) pre(pass);
       if (this.spec.fused) {
