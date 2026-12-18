@@ -352,11 +352,13 @@ export class Simulation {
   private staging = new Map<number, GPUBuffer[]>();
   private destroyed = false;
 
-  /** Water level (eta) at a few cells, e.g. gauge probes, without reading the grid back. */
-  async readCells(cells: readonly number[]): Promise<Float32Array> {
+  /** Water level at a few cells, e.g. gauge probes, without reading the grid back: now
+   * ('eta'), or the highest so far as the statistics pass recorded it after every step ('max'). */
+  async readCells(cells: readonly number[], what: 'eta' | 'max' = 'eta'): Promise<Float32Array> {
     const n = this.nx * this.ny;
     if (!cells.length || cells.some((k) => !Number.isInteger(k) || k < 0 || k >= n)) throw new Error(`cells must be indices in 0..${n - 1}`);
-    const raw = new Float32Array(await this.read(this.U0, cells.length * 16, cells.map((k) => k * 16)));
+    const src = what === 'max' ? this.STATS : this.U0;
+    const raw = new Float32Array(await this.read(src, cells.length * 16, cells.map((k) => k * 16)));
     return Float32Array.from(cells, (_, i) => raw[4 * i]);
   }
 

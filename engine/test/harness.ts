@@ -358,11 +358,11 @@ window.cellReads = async () => {
   sim.setState(new Float32Array(n * n).map((_, k) => Math.sin(k) * 0.3));
   await sim.runUntil(60, 20);
   const cells = [0, 7, 1234, n * n - 1, 1234];
-  const [some, all] = await Promise.all([sim.readCells(cells), sim.readState()]);
+  const [some, all, highs, stats] = await Promise.all([sim.readCells(cells), sim.readState(), sim.readCells(cells, 'max'), sim.readStats()]);
   let rejected = '';
   try { await sim.readCells([n * n]); } catch (e) { rejected = String(e); }
   sim.destroy();
-  return { same: cells.every((k, i) => some[i] === all.eta[k]), rejected };
+  return { same: cells.every((k, i) => some[i] === all.eta[k] && highs[i] === stats[4 * k]), rejected };
 };
 
 // A pond in the child whose whole edge borders dry land in the parent: the edge is land, so

@@ -131,7 +131,7 @@ describe('engine vs reference solver', () => {
 });
 
 describe('reading the GPU back', () => {
-  it('reads single cells (gauge probes) exactly as a whole-grid read does, and refuses bad indices', async () => {
+  it('reads single cells (gauge probes, now and highest) exactly as whole-grid reads do, and refuses bad indices', async () => {
     const r = await harness.page.evaluate(() => window.cellReads());
     expect(r.same).toBe(true);
     expect(r.rejected).toMatch(/indices/);
