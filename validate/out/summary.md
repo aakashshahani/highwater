@@ -1,4 +1,4 @@
-All runs from commit c0c459d with settings {"cd_cap": 0.002, "cfl": 0.45, "child": "bay", "chunk_s": 120, "drag_law": "garratt_cap", "forcing": "parametric", "manning": 0.022, "min_gauge_depth_m": 3, "parent": "shelf", "quant_s": 300, "ramp_s": 43200}
+All runs from commit a5db67d with settings {"cd_cap": 0.002, "cfl": 0.45, "child": "bay", "chunk_s": 120, "drag_law": "garratt_cap", "forcing": "parametric", "manning": 0.022, "min_gauge_depth_m": 3, "parent": "shelf", "quant_s": 300, "ramp_s": 43200}
 
 | Storm | Set | Gauges | Mean abs peak error | Tampa Bay abs peak error | Tampa Bay abs lowest-level error | Mean RMSE |
 |---|---|---|---|---|---|---|
@@ -13,9 +13,9 @@ All runs from commit c0c459d with settings {"cd_cap": 0.002, "cfl": 0.45, "child
 | Key West | 0.23 | 0.19 | +0.6 | -0.09 | -0.00 | 0.06 |
 | Naples Bay, North | 1.07 | 1.11 | -2.7 | -0.09 | -0.06 | 0.12 |
 | Port Manatee | 1.69 | 1.59 | +0.4 | -0.03 | -0.11 | 0.18 |
-| St. Petersburg | 1.75 | 1.71 | -0.4 | -0.10 | -0.06 | 0.13 |
+| St. Petersburg | 1.75 | 1.72 | -0.4 | -0.10 | -0.06 | 0.13 |
 | Old Port Tampa | 1.91 | 1.91 | +0.3 | -0.10 | -0.09 | 0.13 |
-| East Bay (unresolved, not averaged) | 2.03 | 2.12 | -0.2 | -0.09 | -0.16 | 0.15 |
+| East Bay (unresolved, not averaged) | 2.03 | 2.13 | -0.2 | -0.09 | -0.16 | 0.15 |
 | Clearwater Beach | 1.91 | 1.90 | -0.8 | -0.09 | -0.07 | 0.17 |
 | Cedar Key | 2.82 | 2.91 | -0.7 | -0.10 | -0.14 | 0.18 |
 | Apalachicola | 0.96 | 1.33 | -1.0 | -0.05 | 0.00 | 0.19 |
