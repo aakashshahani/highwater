@@ -12,7 +12,7 @@ import { type Checkpoint, type Grid, loadCheckpoint, loadGrid, loadJSON } from '
 import { Hud } from './ui/hud';
 import { type GaugeMark, Overlay, type TrackPoint } from './ui/overlay';
 import { toUTM17 } from './geo';
-import { helene, Story, type StoryData, type StoryGauge } from './story/story';
+import { chapters, Story, type StoryData } from './story/story';
 import { clockText, trackAt } from './story/track';
 
 const STORMS: Record<string, { name: string; start: string; end: string }> = {
@@ -29,6 +29,8 @@ const MOON = (() => {
   const alt = (24 * Math.PI) / 180, az = (330 * Math.PI) / 180;
   return { direction: [Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt)] as [number, number, number], illuminated: 0.75 };
 })();
+// the story's storms and the checkpoint hour each starts from (web/scripts/checkpoint.mjs)
+const STORY_FROM: Record<string, number> = { 'helene-2024': 36, 'milton-2024': 56 };
 const NEST_LEAD_S = 120;     // = the nesting sample interval of the validated runs (engine/scripts/hindcast.ts CHUNK)
 
 async function gpu(): Promise<GPUDevice> {
@@ -155,7 +157,7 @@ async function main() {
     let id = storyMode ? 'helene-2024' : params.get('storm') ?? 'helene-2024';
     if (!STORMS[id]) id = 'helene-2024';
     // ?from=<hour>: start from the saved model state at that hour of the storm (story mode)
-    const fromHour = storyMode ? 36 : params.has('from') ? Number(params.get('from')) : NaN;
+    const fromHour = storyMode ? STORY_FROM[id] : params.has('from') ? Number(params.get('from')) : NaN;
     const checkpoint = Number.isFinite(fromHour) ? await loadCheckpoint(id, fromHour, shelf, bay) : undefined;
     let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id, checkpoint);
     let wind: WindStreaks | null = null;
@@ -235,24 +237,64 @@ async function main() {
     hud.setPlaying(true);
     hud.status('');
 
+    // Story mode keeps one run per storm it shows, each resumed from its checkpoint and each
+    // with its own clock; the one in view is `run`. Reads are tagged with the run they came
+    // from, so a late answer from the other storm cannot land here.
     let story: Story | null = null;
-    let probes: StoryGauge[] = [];
-    const model = new Map<string, number>();
+    const storyData = new Map<string, StoryData>();
+    const models = new Map<string, Map<string, number>>();
+    const live = new Map<string, { run: Run; storm: StormAsset; target: number; simT: number }>();
+    const loading = new Map<string, Promise<void>>();   // one load per storm, shared by all who ask
+    let switching = false;
     let reading = false;
     let lastShow = 0;
     let depthLines = 0;
+    const prepare = (sid: string): Promise<void> => {
+      if (live.has(sid)) return Promise.resolve();
+      let p = loading.get(sid);
+      if (!p) {
+        p = (async () => {
+          const st = await loadJSON<StormAsset>(`storms/${sid}.json`);
+          const cp = await loadCheckpoint(sid, STORY_FROM[sid], shelf, bay);
+          live.set(sid, { run: await Run.start(device, shelf, bay, st, sid, cp), storm: st, target: cp.t, simT: cp.t });
+        })().finally(() => loading.delete(sid));
+        loading.set(sid, p);
+      }
+      return p;
+    };
+    const switchTo = async (sid: string) => {
+      switching = true;
+      try {
+        await prepare(sid);
+        const here = live.get(id)!;
+        here.target = target;
+        here.simT = simT;
+        const next = live.get(sid)!;
+        run = next.run; storm = next.storm; id = sid; target = next.target; simT = next.simT;
+        attach();
+        await describe(storm);
+      } finally { switching = false; }
+    };
     if (storyMode) {
       document.body.classList.add('story-mode');
-      const data = await loadJSON<StoryData>(`story/${id}.json`);
-      probes = data.gauges.filter((g) => g.grid === 'bay');
+      live.set(id, { run, storm, target, simT });
+      for (const sid of Object.keys(STORY_FROM)) {
+        storyData.set(sid, await loadJSON<StoryData>(`story/${sid}.json`));
+        models.set(sid, new Map());
+      }
       const at = (la: number, lo: number): [number, number] => { const [x, y] = toUTM17(la, lo); return [x - cx, y - cy]; };
-      story = new Story(document.getElementById('story')!, helene(data, at), `
-        <h2>That was Helene, computed on your device</h2>
+      story = new Story(document.getElementById('story')!, chapters(storyData.get('helene-2024')!, storyData.get('milton-2024')!, at), `
+        <h2>That was Helene and Milton, computed on your device</h2>
         <p>Every frame came from the model running here: the same code and settings that were checked
           against tide gauges in four hurricanes.</p>
         <p><a class="button" href="?storm=helene-2024">Explore the storms</a></p>`);
       speed = 21600;   // in the story the scroll sets the pace; the model runs as fast as it can
     }
+    const nowFor = (sid: string) => {
+      const L = sid === id ? { run, storm, simT } : live.get(sid);
+      if (!L) return undefined;
+      return { t: L.simT, model: models.get(sid) ?? new Map<string, number>(), track: trackAt(L.storm, L.run.epoch0 + L.simT) };
+    };
 
     const loop = (now: number) => {
       const dtReal = Math.min((now - last) / 1000, 0.1);
@@ -261,17 +303,21 @@ async function main() {
         const f = story.frame(renderer.aspect);
         depthLines = f.depthLines;
         camera.flyTo(f.camera);
-        target = Math.min(run.duration, Math.max(target, f.hour * 3600));
+        if (f.storm !== id) { if (!switching) switchTo(f.storm).catch((e) => hud.error(`Could not load the next storm: ${e}`)); }
+        else target = Math.min(run.duration, Math.max(target, f.hour * 3600));
         if (now - lastShow > 250) {
           lastShow = now;
+          for (const sid of story.upcoming()) prepare(sid).catch((e) => console.error(e));
+          const probes = storyData.get(id)?.gauges.filter((g) => g.grid === 'bay') ?? [];
           if (!reading && probes.length) {
             reading = true;
+            const sid = id;
             run.bay.readCells(probes.map((g) => g.cell))
-              .then((v) => probes.forEach((g, i) => model.set(g.id, v[i])))
+              .then((v) => probes.forEach((g, i) => models.get(sid)!.set(g.id, v[i])))
               .catch((e) => console.error(e))
               .finally(() => { reading = false; });
           }
-          story.show({ t: simT, model, track: trackAt(storm, run.epoch0 + simT) }, (t) => clockText(run.epoch0 + t));
+          story.show(nowFor, (sid, t) => clockText((live.get(sid)?.run ?? run).epoch0 + t));
         }
       } else if (playing) target = Math.min(run.duration, stopAt, target + speed * dtReal);
       // never ask for more than the GPU can deliver: keep within half a second of play
@@ -294,7 +340,9 @@ async function main() {
       device.queue.submit([enc.finish()]);
       if (++frame % 8 === 0 && !adapting) {
         adapting = true;
-        run.adapt(target).then((c) => {
+        const r = run;
+        r.adapt(target).then((c) => {
+          if (r !== run) return;   // the story switched storms while this was in flight
           simT = Math.min(c.bay.t, c.shelf.t);
           hud.time(run.epoch0 + simT, run.duration > 0 ? simT / run.duration : 0, STORMS[id].name);
         }).catch((e) => {
