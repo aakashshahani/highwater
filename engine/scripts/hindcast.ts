@@ -5,6 +5,8 @@
 // Surge only: tides are not modelled yet, so the model is compared with each
 // gauge's non-tidal residual (measured minus NOAA's harmonic prediction), after
 // removing the residual's median over the first 12 hours (datum, seasonal level).
+import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +25,11 @@ const WINDOWS: Record<string, [string, string]> = {
 // overrides for tuning runs (tuning uses Helene only; see validate/tune.md)
 const MANNING = Number(process.env.MANNING ?? 0.022);
 const TAG = process.env.TAG ? `_${process.env.TAG}` : '';
+// convergence-study knobs (validate/convergence.md); defaults are the production settings
+const PARENT = process.env.PARENT ?? 'shelf';
+const QUANT = Number(process.env.QUANT ?? 300);   // storm forcing refresh, s
+const CFL = Number(process.env.CFL ?? 0.45);
+const CHUNK = Number(process.env.CHUNK ?? 120);   // nesting sample interval, s
 const RAMP_S = 12 * 3600; // the storm fades in over 12 h so the sea doesn't ring at the start
 
 const epoch = (s: string) => Date.parse(s.endsWith('Z') ? s : `${s}Z`) / 1000;
@@ -80,8 +87,8 @@ if (process.env.CD_CAP) asset.params.cd_cap = Number(process.env.CD_CAP);
 const gauges = JSON.parse(readFileSync(join(ROOT, 'data/out/gauges', `${storm}.json`), 'utf8')).stations;
 const [start, end] = WINDOWS[storm];
 const t0 = epoch(start), t1 = epoch(end);
-const shelf = loadGrid('shelf');
-const grids: Grid[] = gridName === 'shelf' ? [shelf] : [shelf, loadGrid(gridName)];
+const shelf = loadGrid(PARENT);
+const grids: Grid[] = gridName === PARENT ? [shelf] : [shelf, loadGrid(gridName)];
 
 // each gauge reads the finest grid with a deep-enough sea cell within 3 km of it; the
 // distance is reported, since narrow port slips (East Bay) don't survive 150 m cells
@@ -95,7 +102,7 @@ const where = gauges.map((g: { lat: number; lon: number }) => {
 const probesOn = (level: number) => where.filter((w: { level: number }) => w.level === level).map((w: { cell: number }) => w.cell);
 const gridInput = (g: Grid, level: number) => ({
   nx: g.meta.nx, ny: g.meta.ny, dx: g.meta.dx, x0: g.meta.x0, y0: g.meta.y0,
-  z: b64(g.z), lat: b64(g.lat), lon: b64(g.lon), manning: MANNING, probes: probesOn(level),
+  z: b64(g.z), lat: b64(g.lat), lon: b64(g.lon), manning: MANNING, probes: probesOn(level), cfl: CFL,
 });
 
 const harness = await openHarness();
@@ -116,7 +123,7 @@ if (grids.length === 1) {
 } else {
   const r = (await harness.page.evaluate((input) => window.runNested(input), {
     parent: gridInput(shelf, 0), child: gridInput(grids[1], 1), asset, epoch0: t0, tEnd: t1 - t0,
-    every: 600, chunk: 120, ramp: RAMP_S,
+    every: 600, chunk: CHUNK, ramp: RAMP_S, quant: QUANT,
   } as never)) as { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; steps: number[]; ms: number };
   // put each gauge's series back in gauge order
   const iters = [r.parent[Symbol.iterator](), r.child[Symbol.iterator]()];
@@ -159,9 +166,26 @@ for (const [i, g] of gauges.entries()) {
   rows.push({ id: g.id, name: g.name, grid: grids[where[i].level].meta.name, cell: where[i].cell, probe_km: where[i].km, peakObs, peakMod, lowObs, lowMod, rmse });
   console.log(`${g.id} ${grids[where[i].level].meta.name.padEnd(5)} ${g.name.slice(0, 24).padEnd(24)} surge peak obs ${peakObs.toFixed(2).padStart(5)} model ${peakMod.toFixed(2).padStart(5)} | low obs ${lowObs.toFixed(2).padStart(5)} model ${lowMod.toFixed(2).padStart(5)} | rmse ${rmse.toFixed(2)} | probe ${where[i].km.toFixed(1)} km`);
 }
+// The stamp: which code, settings and input files made this run. validate/summary.py
+// refuses runs without one, from uncommitted code, or from different code or settings.
+const git = (args: string) => execSync(`git ${args}`, { cwd: ROOT }).toString().trim();
+const sourceDirty = git('status --porcelain -- engine/src engine/scripts engine/test ref data/*.py validate/*.py') !== '';
+const fingerprint = (rel: string) => createHash('sha256').update(readFileSync(join(ROOT, rel))).digest('hex').slice(0, 16);
+const stamp = {
+  commit: git('rev-parse --short HEAD'),
+  dirty: sourceDirty,
+  settings: { manning: MANNING, ramp_s: RAMP_S, cd_cap: asset.params.cd_cap, quant_s: QUANT, cfl: CFL, chunk_s: CHUNK,
+              parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH },
+  inputs: Object.fromEntries([
+    ...grids.map((g) => [`grid:${g.meta.name}`, fingerprint(`data/out/web/${g.meta.name}.bin`)]),
+    ['storm', fingerprint(`data/out/storms/${storm}.json`)],
+    ['gauges', fingerprint(`data/out/gauges/${storm}.json`)],
+  ]),
+  made: new Date().toISOString(),
+};
 mkdirSync(join(ROOT, 'validate/out'), { recursive: true });
 writeFileSync(join(ROOT, 'validate/out', `hindcast_gpu_${storm}_${gridName}${TAG}.json`), JSON.stringify({
-  storm, grid: gridName, steps: out.steps, gpu_seconds: out.ms / 1000, manning: MANNING, cd_cap: asset.params.cd_cap, gauges: rows,
+  storm, grid: gridName, stamp, steps: out.steps, gpu_seconds: out.ms / 1000, manning: MANNING, cd_cap: asset.params.cd_cap, gauges: rows,
   times: out.times, series: out.series, etaMax: out.etaMax,
 }));
 process.exit(0);

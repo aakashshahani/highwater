@@ -49,8 +49,30 @@ def score_storm(storm: str):
     return rows
 
 
+def check_stamps(storms):
+    """Refuse to mix runs: every run must carry a stamp (git commit, clean tree, settings),
+    and all must share the commit and settings. A stale or hand-edited run stops the report."""
+    stamps = {}
+    for storm in storms:
+        run = json.loads((OUT / f"hindcast_gpu_{storm}_bay.json").read_text())
+        st = run.get("stamp")
+        if not st:
+            raise SystemExit(f"{storm}: run has no stamp (made before stamping, or by hand); rerun it")
+        if st.get("dirty"):
+            raise SystemExit(f"{storm}: run was made from uncommitted code ({st['commit']}); commit and rerun")
+        stamps[storm] = (st["commit"], json.dumps(st["settings"], sort_keys=True))
+    if len(set(stamps.values())) > 1:
+        lines = "; ".join(f"{k}: {v[0]} {v[1]}" for k, v in stamps.items())
+        raise SystemExit(f"runs come from different code or settings: {lines}")
+    return next(iter(stamps.values())) if stamps else None
+
+
 def main():
     doc = {}
+    present = [s for s in STORMS if (OUT / f"hindcast_gpu_{s}_bay.json").exists()]
+    stamp = check_stamps(present)
+    print(f"All runs from commit {stamp[0]} with settings {stamp[1]}" if stamp else "No runs")
+    print()
     print("| Storm | Set | Gauges | Mean abs peak error | Tampa Bay abs peak error | Tampa Bay abs lowest-level error | Mean RMSE |")
     print("|---|---|---|---|---|---|---|")
     for storm, role in STORMS.items():
