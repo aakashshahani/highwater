@@ -6,6 +6,9 @@
 //     clock (not a time the host asked for: in a live view the parent may not have got
 //     there yet). The child may then step up to that time and no further, and the parent
 //     at most max_lead beyond it. Both limits are set here, on the GPU (LIM in swe.wgsl).
+//     With max_lead set, a sample waits until the parent has gone the whole interval, so a
+//     live view samples at exactly the times a lockstep run does (and its last sample is at
+//     the end only if the run's length is a whole number of intervals).
 //   nest_apply (on the child, before each RK stage): the edge level, linear in time
 //     between the older and the newer sample, into the child's BND buffer. A stage time
 //     outside the two samples would mean the edge came from the wrong time: it is counted
@@ -50,7 +53,10 @@ fn newest_time() -> f32 { return select(SL.t0, SL.t1, SL.newest == 1u); }
 fn nest_decide() {
   let tn = newest_time();
   let caught_up = ctl.t >= tn - tol(tn);
-  let moved = pctl.t > tn + tol(tn);
+  // with a lead set, only once the parent has gone the whole interval: samples then fall on
+  // the same marks (every max_lead from the start) as in a lockstep run with that chunk
+  let full = NP.max_lead > 1.0e30 || pctl.t >= tn + NP.max_lead - tol(tn + NP.max_lead);
+  let moved = pctl.t > tn + tol(tn) && full;
   SL.take = select(0u, 1u, NP.force == 1u || (caught_up && moved));
 }
 
