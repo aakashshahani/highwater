@@ -1,5 +1,5 @@
 // Copy what the app needs from the data pipeline's output into public/data.
-import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,4 +13,5 @@ const copy = (from, to, keep) => {
 copy('web', 'grids', (f) => /^(shelf|bay)\.(bin|json)$/.test(f));
 copy('storms', 'storms', (f) => f.endsWith('.json'));
 copy('gauges', 'gauges', (f) => f.endsWith('.json') && f !== 'stations.json');
+if (existsSync(join(src, 'checkpoints'))) copy('checkpoints', 'checkpoints', (f) => /\.(bin|json)$/.test(f));
 console.log('data copied to public/data');

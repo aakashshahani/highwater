@@ -1,7 +1,7 @@
 // The site must show the validated model: replay a storm in the real app (live playback,
 // step caps, rendering and all), then compare the bay's highest water in every cell with
 // the validated hindcast (engine/scripts/hindcast.ts, committed in validate/out).
-//   node scripts/parity.mjs helene-2024
+//   node scripts/parity.mjs helene-2024 [from-hour]   (from-hour: resume from a saved checkpoint)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { createServer } from 'vite';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const storm = process.argv[2] ?? 'helene-2024';
+const from = process.argv[3] ? `&from=${Number(process.argv[3])}` : '';
 const ref = JSON.parse(readFileSync(join(root, '..', 'validate', 'out', `hindcast_gpu_${storm}_bay.json`), 'utf8'));
 const refMax = new Float32Array(Buffer.from(ref.etaMax, 'base64').buffer.slice(0));
 const server = await createServer({ root, logLevel: 'error', server: { port: 0 } });
@@ -25,7 +26,7 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 const t0 = Date.now();
-await page.goto(`http://localhost:${port}/?storm=${storm}&view=gulf&speed=21600`);
+await page.goto(`http://localhost:${port}/?storm=${storm}&view=gulf&speed=21600${from}`);
 await page.waitForFunction(() => window.__hw?.run && window.simHours > 0, { timeout: 300_000, polling: 500 });
 const end = await page.evaluate(() => window.__hw.run.duration / 3600);
 await page.waitForFunction((x) => (window.simHours ?? 0) >= x - 1e-3, { timeout: 3_000_000, polling: 1000 }, end);
@@ -49,8 +50,8 @@ for (let k = 0; k < refMax.length; k++) {
   if (!(d <= worst)) { worst = d; worstK = k; }
   if (!(d <= 1e-3)) over1mm++;
 }
-const report = { storm, minutes: +minutes.toFixed(1), bayT: got.bay.t, shelfT: got.shelf.t, bad: got.bay.bad + got.shelf.bad,
+const report = { storm, from: process.argv[3] ? Number(process.argv[3]) : 0, minutes: +minutes.toFixed(1), bayT: got.bay.t, shelfT: got.shelf.t, bad: got.bay.bad + got.shelf.bad,
   compared, worstDiffM: worst, worstCell: worstK, cellsOver1mm: over1mm, pageErrors: errors };
-writeFileSync(join(root, '..', 'validate', 'out', 'debug', `parity_${storm}.json`), JSON.stringify(report, null, 1));
+writeFileSync(join(root, '..', 'validate', 'out', 'debug', `parity_${storm}${from ? `_from${process.argv[3]}` : ''}.json`), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1));
 process.exit(errors.length || report.bad || !(worst < 0.005) ? 1 : 0);
