@@ -24,38 +24,94 @@ const MANNING = 0.022;
 const RAMP_S = 12 * 3600; // the storm fades in over 12 h so the sea doesn't ring at the start
 
 const epoch = (s: string) => Date.parse(s.endsWith('Z') ? s : `${s}Z`) / 1000;
-const meta = JSON.parse(readFileSync(join(ROOT, 'data/out/web', `${gridName}.json`), 'utf8'));
-const blob = readFileSync(join(ROOT, 'data/out/web', `${gridName}.bin`));
-const all = new Float32Array(blob.buffer.slice(blob.byteOffset, blob.byteOffset + blob.byteLength));
-const n = meta.nx * meta.ny;
-const z = all.subarray(0, n), lat = all.subarray(n, 2 * n), lon = all.subarray(2 * n, 3 * n);
 const b64 = (a: Float32Array) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
-const asset = JSON.parse(readFileSync(join(ROOT, 'data/out/storms', `${storm}.json`), 'utf8'));
-const gauges = JSON.parse(readFileSync(join(ROOT, 'data/out/gauges', `${storm}.json`), 'utf8')).stations;
 
-// each gauge reads the nearest cell that starts wet
-const probes = gauges.map((g: { lat: number; lon: number }) => {
+function loadGrid(name: string) {
+  const meta = JSON.parse(readFileSync(join(ROOT, 'data/out/web', `${name}.json`), 'utf8'));
+  const blob = readFileSync(join(ROOT, 'data/out/web', `${name}.bin`));
+  const all = new Float32Array(blob.buffer.slice(blob.byteOffset, blob.byteOffset + blob.byteLength));
+  const n = meta.nx * meta.ny;
+  return { meta, n, z: all.subarray(0, n), lat: all.subarray(n, 2 * n), lon: all.subarray(2 * n, 3 * n) };
+}
+type Grid = ReturnType<typeof loadGrid>;
+
+/** Cells joined to the grid's edge by water deeper than 0.3 m: the open sea, not ponds
+ * or pits behind a dock wall that only fill once the surge overtops them. */
+function seaMask(g: Grid) {
+  const { nx, ny } = g.meta;
+  const sea = new Uint8Array(g.n);
+  const queue: number[] = [];
+  const push = (k: number) => { if (!sea[k] && g.z[k] < -0.3) { sea[k] = 1; queue.push(k); } };
+  for (let i = 0; i < nx; i++) { push(i); push((ny - 1) * nx + i); }
+  for (let j = 0; j < ny; j++) { push(j * nx); push(j * nx + nx - 1); }
+  while (queue.length) {
+    const k = queue.pop()!;
+    const i = k % nx, j = (k - i) / nx;
+    if (i > 0) push(k - 1);
+    if (i < nx - 1) push(k + 1);
+    if (j > 0) push(k - nx);
+    if (j < ny - 1) push(k + nx);
+  }
+  return sea;
+}
+
+/** Nearest sea cell (see seaMask), and how far it is (km). */
+function nearestWet(g: Grid, la: number, lo: number) {
+  const sea = seaMask(g);
   let best = -1, bestD = Infinity;
-  const c = Math.cos((g.lat * Math.PI) / 180);
-  for (let k = 0; k < n; k++) {
-    if (z[k] >= -0.5) continue;
-    const d = (lat[k] - g.lat) ** 2 + ((lon[k] - g.lon) * c) ** 2;
+  const c = Math.cos((la * Math.PI) / 180);
+  for (let k = 0; k < g.n; k++) {
+    if (!sea[k]) continue;
+    const d = (g.lat[k] - la) ** 2 + ((g.lon[k] - lo) * c) ** 2;
     if (d < bestD) { bestD = d; best = k; }
   }
-  return best;
-});
+  return { cell: best, km: Math.sqrt(bestD) * 111 };
+}
 
+const asset = JSON.parse(readFileSync(join(ROOT, 'data/out/storms', `${storm}.json`), 'utf8'));
+const gauges = JSON.parse(readFileSync(join(ROOT, 'data/out/gauges', `${storm}.json`), 'utf8')).stations;
 const [start, end] = WINDOWS[storm];
 const t0 = epoch(start), t1 = epoch(end);
+const shelf = loadGrid('shelf');
+const grids: Grid[] = gridName === 'shelf' ? [shelf] : [shelf, loadGrid(gridName)];
+
+// each gauge reads the finest grid with a sea cell within 2.5 km of it; the distance is
+// reported, since narrow port slips (East Bay) don't survive 150 m cells
+const where = gauges.map((g: { lat: number; lon: number }) => {
+  for (let level = grids.length - 1; level >= 0; level--) {
+    const hit = nearestWet(grids[level], g.lat, g.lon);
+    if (level === 0 || hit.km < 2.5) return { level, ...hit };
+  }
+  throw new Error('unreachable');
+});
+const probesOn = (level: number) => where.filter((w: { level: number }) => w.level === level).map((w: { cell: number }) => w.cell);
+const gridInput = (g: Grid, level: number) => ({
+  nx: g.meta.nx, ny: g.meta.ny, dx: g.meta.dx, x0: g.meta.x0, y0: g.meta.y0,
+  z: b64(g.z), lat: b64(g.lat), lon: b64(g.lon), manning: MANNING, probes: probesOn(level),
+});
+
 const harness = await openHarness();
-console.log(`${storm} on ${gridName} (${meta.nx}x${meta.ny}), ${((t1 - t0) / 3600).toFixed(0)} h of storm`);
-const out = (await harness.page.evaluate((input) => window.runHindcast(input), {
-  nx: meta.nx, ny: meta.ny, dx: meta.dx, z: b64(z), lat: b64(lat), lon: b64(lon), manning: MANNING,
-  bc: { west: 'eta', east: 'eta', south: 'eta', north: 'wall' }, asset, epoch0: t0, tEnd: t1 - t0,
-  every: 600, probes, ramp: RAMP_S,
-} as never)) as { times: number[]; probes: number[][]; etaMax: string; steps: number; ms: number };
+console.log(`${storm} on ${grids.map((g) => `${g.meta.name} ${g.meta.nx}x${g.meta.ny}`).join(' + ')}, ${((t1 - t0) / 3600).toFixed(0)} h`);
+let out: { times: number[]; series: number[][]; steps: number[]; ms: number; etaMax: string };
+if (grids.length === 1) {
+  const r = (await harness.page.evaluate((input) => window.runHindcast(input), {
+    nx: shelf.meta.nx, ny: shelf.meta.ny, dx: shelf.meta.dx, z: b64(shelf.z), lat: b64(shelf.lat), lon: b64(shelf.lon),
+    manning: MANNING, bc: { west: 'eta', east: 'eta', south: 'eta', north: 'wall' }, asset, epoch0: t0,
+    tEnd: t1 - t0, every: 600, probes: probesOn(0), ramp: RAMP_S,
+  } as never)) as { times: number[]; probes: number[][]; etaMax: string; steps: number; ms: number };
+  out = { times: r.times, series: r.probes, steps: [r.steps], ms: r.ms, etaMax: r.etaMax };
+} else {
+  const r = (await harness.page.evaluate((input) => window.runNested(input), {
+    parent: gridInput(shelf, 0), child: gridInput(grids[1], 1), asset, epoch0: t0, tEnd: t1 - t0,
+    every: 600, chunk: 120, ramp: RAMP_S,
+  } as never)) as { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; steps: number[]; ms: number };
+  // put each gauge's series back in gauge order
+  const iters = [r.parent[Symbol.iterator](), r.child[Symbol.iterator]()];
+  const series = where.map((w: { level: number }) => iters[w.level].next().value as number[]);
+  out = { times: r.times, series, steps: r.steps, ms: r.ms, etaMax: r.childEtaMax };
+}
 await harness.close();
-console.log(`${out.steps} steps in ${(out.ms / 1000).toFixed(1)} s on the GPU`);
+console.log(`${out.steps.join(' + ')} steps in ${(out.ms / 1000).toFixed(1)} s on the GPU`);
 
 const rows = [];
 for (const [i, g] of gauges.entries()) {
@@ -71,26 +127,26 @@ for (const [i, g] of gauges.entries()) {
   const base = early.length ? early[Math.floor(early.length / 2)] : 0;
   const model = (t: number) => {
     const ts = out.times;
-    if (t <= ts[0]) return out.probes[i][0] * (t / ts[0]);
+    if (t <= ts[0]) return out.series[i][0] * (t / ts[0]);
     for (let k = 1; k < ts.length; k++) {
       if (t <= ts[k]) {
         const w = (t - ts[k - 1]) / (ts[k] - ts[k - 1]);
-        return (1 - w) * out.probes[i][k - 1] + w * out.probes[i][k];
+        return (1 - w) * out.series[i][k - 1] + w * out.series[i][k];
       }
     }
-    return out.probes[i][ts.length - 1];
+    return out.series[i][ts.length - 1];
   };
   const obs = resid.map(([t, v]) => [t, v - base]);
   const mod = obs.map(([t]) => model(t));
   const peakObs = Math.max(...obs.map(([, v]) => v)), peakMod = Math.max(...mod);
   const lowObs = Math.min(...obs.map(([, v]) => v)), lowMod = Math.min(...mod);
   const rmse = Math.sqrt(obs.reduce((s, [, v], k) => s + (mod[k] - v) ** 2, 0) / obs.length);
-  rows.push({ id: g.id, name: g.name, cell: probes[i], peakObs, peakMod, lowObs, lowMod, rmse });
-  console.log(`${g.id} ${g.name.slice(0, 24).padEnd(24)} surge peak obs ${peakObs.toFixed(2).padStart(5)} model ${peakMod.toFixed(2).padStart(5)} | low obs ${lowObs.toFixed(2).padStart(5)} model ${lowMod.toFixed(2).padStart(5)} | rmse ${rmse.toFixed(2)}`);
+  rows.push({ id: g.id, name: g.name, grid: grids[where[i].level].meta.name, cell: where[i].cell, probe_km: where[i].km, peakObs, peakMod, lowObs, lowMod, rmse });
+  console.log(`${g.id} ${grids[where[i].level].meta.name.padEnd(5)} ${g.name.slice(0, 24).padEnd(24)} surge peak obs ${peakObs.toFixed(2).padStart(5)} model ${peakMod.toFixed(2).padStart(5)} | low obs ${lowObs.toFixed(2).padStart(5)} model ${lowMod.toFixed(2).padStart(5)} | rmse ${rmse.toFixed(2)} | probe ${where[i].km.toFixed(1)} km`);
 }
 mkdirSync(join(ROOT, 'validate/out'), { recursive: true });
 writeFileSync(join(ROOT, 'validate/out', `hindcast_gpu_${storm}_${gridName}.json`), JSON.stringify({
   storm, grid: gridName, steps: out.steps, gpu_seconds: out.ms / 1000, manning: MANNING, gauges: rows,
-  times: out.times, series: out.probes, etaMax: out.etaMax,
+  times: out.times, series: out.series, etaMax: out.etaMax,
 }));
 process.exit(0);

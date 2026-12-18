@@ -1,6 +1,7 @@
 // Loaded in headless Chrome by test/browser.ts. Exposes functions the Node side calls.
 import { Simulation, type Edge } from '../src/engine';
 import { StormForcing, type StormAsset } from '../src/storm';
+import { Nest } from '../src/nest';
 
 declare global {
   interface Window {
@@ -9,6 +10,7 @@ declare global {
     runFixture: (fx: FixtureInput) => Promise<FixtureOutput>;
     stormFields: (input: StormInput) => Promise<string[]>;
     runHindcast: (input: HindcastInput) => Promise<HindcastOutput>;
+    runNested: (input: NestedInput) => Promise<NestedOutput>;
   }
 }
 
@@ -23,6 +25,9 @@ export interface HindcastInput {
   bc: Record<string, Edge>; asset: StormAsset; epoch0: number; tEnd: number; every: number; probes: number[]; ramp: number;
 }
 export interface HindcastOutput { times: number[]; probes: number[][]; etaMax: string; tMax: string; steps: number; ms: number }
+export interface GridInput { nx: number; ny: number; dx: number; x0: number; y0: number; z: string; lat: string; lon: string; manning: number; probes: number[] }
+export interface NestedInput { parent: GridInput; child: GridInput; asset: StormAsset; epoch0: number; tEnd: number; every: number; chunk: number; ramp: number }
+export interface NestedOutput { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; childTMax: string; steps: [number, number]; ms: number }
 export interface FixtureOutput { eta: string; hu: string; hv: string; t: number; steps: number; ms: number }
 
 const f32 = (s: string) => new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
@@ -109,6 +114,54 @@ window.runHindcast = async (input) => {
   storm.destroy();
   sim.destroy();
   return { times, probes, etaMax: b64(etaMax), tMax: b64(tMax), steps, ms };
+};
+
+// A shelf grid driving a nested bay grid, both forced by the storm, in lockstep chunks.
+window.runNested = async (input) => {
+  const make = async (g: GridInput, bc: Record<string, Edge>) => {
+    const z = f32(g.z);
+    const lat = f32(g.lat);
+    const coriolis = lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180));
+    const sim = await Simulation.create(device, { nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z, manning: g.manning, coriolis, bc });
+    sim.setState(z.map((zz) => Math.max(0, zz)));
+    return { sim, z, lat, lon: f32(g.lon) };
+  };
+  const P = await make(input.parent, { west: 'eta', east: 'eta', south: 'eta', north: 'wall' });
+  const C = await make(input.child, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' });
+  const ps = await StormForcing.attach(device, P.sim, input.asset, P.lat, P.lon, { epoch0: input.epoch0, ramp: input.ramp });
+  const cs = await StormForcing.attach(device, C.sim, input.asset, C.lat, C.lon,
+    { epoch0: input.epoch0, ramp: input.ramp, openBoundary: false });
+  const geom = (g: GridInput) => ({ x0: g.x0, y0: g.y0, dx: g.dx, nx: g.nx, ny: g.ny });
+  const nest = await Nest.link(device, P.sim, geom(input.parent), C.sim, geom(input.child));
+  nest.prime(0);
+  const times: number[] = [];
+  const parentSeries: number[][] = input.parent.probes.map(() => []);
+  const childSeries: number[][] = input.child.probes.map(() => []);
+  const t0 = performance.now();
+  let steps: [number, number] = [0, 0];
+  let nextOut = input.every;
+  for (let t = input.chunk; t <= input.tEnd + 1e-6; t += input.chunk) {
+    const a = await P.sim.runUntil(t, 'auto');
+    nest.sample(t);
+    const b = await C.sim.runUntil(t, 'auto');
+    steps = [a.steps, b.steps];
+    if (t >= nextOut - 1e-6) {
+      nextOut += input.every;
+      const ps_ = await P.sim.readState();
+      const cs_ = await C.sim.readState();
+      times.push(t);
+      input.parent.probes.forEach((k, i) => parentSeries[i].push(ps_.eta[k]));
+      input.child.probes.forEach((k, i) => childSeries[i].push(cs_.eta[k]));
+    }
+  }
+  const stats = await C.sim.readStats();
+  const n = input.child.nx * input.child.ny;
+  const etaMax = new Float32Array(n);
+  const tMax = new Float32Array(n);
+  for (let k = 0; k < n; k++) { etaMax[k] = stats[4 * k]; tMax[k] = stats[4 * k + 1]; }
+  const ms = performance.now() - t0;
+  for (const x of [ps, cs, nest, P.sim, C.sim]) x.destroy();
+  return { times, parent: parentSeries, child: childSeries, childEtaMax: b64(etaMax), childTMax: b64(tMax), steps, ms };
 };
 
 window.harnessReady = true;
