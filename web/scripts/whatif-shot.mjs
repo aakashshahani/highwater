@@ -17,7 +17,9 @@ const browser = await puppeteer.launch({
   args: ['--enable-unsafe-webgpu', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--no-first-run'],
 });
 const page = await browser.newPage();
-await page.setViewport({ width: 1440, height: 900 });
+// VIEWPORT=390x844 for a phone
+const [vw, vh] = (process.env.VIEWPORT ?? '1440x900').split('x').map(Number);
+await page.setViewport({ width: vw, height: vh });
 const errors = [];
 page.on('pageerror', (e) => { errors.push(e.message); console.error('[page error]', e.message); });
 page.on('console', (m) => { if (m.type() === 'error') { errors.push(m.text()); console.error('[page]', m.text().slice(0, 400)); } });
@@ -27,7 +29,7 @@ await page.goto(`http://localhost:${server.httpServer.address().port}/?whatif=${
 await page.waitForFunction(() => document.querySelector('.card.whatif [data-view]') || document.querySelector('.status.error'),
   { timeout: 3_000_000, polling: 1000 });
 await new Promise((r) => setTimeout(r, 2500));
-const file = join(out, `whatif_${storm}_${north}.png`);
+const file = join(out, `whatif_${storm}_${north}${process.env.VIEWPORT ? `_${vw}` : ''}.png`);
 await page.screenshot({ path: file });
 console.log(file, `${((Date.now() - t0) / 1000).toFixed(0)} s`, errors.length ? `ERRORS: ${errors.join(' | ')}` : 'no page errors');
 await browser.close();

@@ -328,7 +328,9 @@ async function main() {
       // as fast as the device allows, but at most 300 simulated seconds a frame: the gauges are
       // read every frame or two, so every few simulated minutes (the validated series: every 10)
       speed = 36000;
-      camera.flyTo(VIEWS.bay);
+      // a tall, narrow screen pulls back to keep the bay's width in view, the bay in the upper half
+      const a = renderer.aspect;
+      camera.flyTo(a < 0.9 ? { ...VIEWS.bay, distance: VIEWS.bay.distance * Math.min(2.2, 0.8 / a), y: VIEWS.bay.y - 25_000 } : VIEWS.bay);
     }
 
     const lab = new Lab(gpuName, params.has('lab'));
