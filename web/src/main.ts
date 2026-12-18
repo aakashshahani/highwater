@@ -8,6 +8,8 @@ import { multiply, perspective } from './render/math';
 import { Renderer } from './render/renderer';
 import { type Grid, loadGrid, loadJSON } from './data';
 import { Hud } from './ui/hud';
+import { type GaugeMark, Overlay, type TrackPoint } from './ui/overlay';
+import { toUTM17 } from './geo';
 
 const STORMS: Record<string, { name: string; start: string; end: string }> = {
   'helene-2024': { name: 'Helene', start: '2024-09-25T00:00:00Z', end: '2024-09-27T18:00:00Z' },
@@ -91,9 +93,15 @@ async function main() {
     // the world's centre is the middle of the bay grid, so float32 positions stay precise
     const cx = bay.x0 + (bay.nx * bay.dx) / 2;
     const cy = bay.y0 + (bay.ny * bay.dx) / 2;
-    const camera = new Camera(canvas, { x: 0, y: -60_000, distance: 900_000, pitch: 0.45, yaw: 0 });
+    // starting views: the whole eastern Gulf, or Tampa Bay
+    const VIEWS: Record<string, { x: number; y: number; distance: number; pitch: number; yaw: number }> = {
+      gulf: { x: 40_000, y: -150_000, distance: 1_150_000, pitch: 0.5, yaw: 0 },
+      bay: { x: 8_000, y: 4_000, distance: 95_000, pitch: 0.8, yaw: 0.15 },
+    };
+    const params = new URLSearchParams(location.search);
+    const camera = new Camera(canvas, VIEWS[params.get('view') ?? 'gulf'] ?? VIEWS.gulf);
 
-    let id = new URLSearchParams(location.search).get('storm') ?? 'helene-2024';
+    let id = params.get('storm') ?? 'helene-2024';
     if (!STORMS[id]) id = 'helene-2024';
     let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id);
     const attach = () => {
@@ -105,10 +113,26 @@ async function main() {
       }
     };
     attach();
+    const overlay = new Overlay(document.getElementById('overlay') as HTMLCanvasElement);
+    let track: TrackPoint[] = [];
+    let gauges: GaugeMark[] = [];
+    const describe = async (storm: StormAsset) => {
+      track = storm.t.map((t, k) => {
+        const [x, y] = toUTM17(storm.lat[k], storm.lon[k]);
+        return { t: t - run.epoch0, x: x - cx, y: y - cy };
+      });
+      const g = await loadJSON<{ stations: { id: string; name: string; lat: number; lon: number }[] }>(`gauges/${id}.json`);
+      gauges = g.stations.filter((s) => s.id >= '8724580').map((s) => {
+        const [x, y] = toUTM17(s.lat, s.lon);
+        return { id: s.id, name: s.name, x: x - cx, y: y - cy };
+      });
+    };
+    let storm = await loadJSON<StormAsset>(`storms/${id}.json`);
+    await describe(storm);
     hud.ready(Object.entries(STORMS).map(([k, v]) => ({ id: k, name: v.name })), id);
 
     let playing = true;
-    let speed = 3600;      // simulated seconds per real second
+    let speed = Number(params.get('speed') ?? 3600);  // simulated seconds per real second
     let target = 0;
     let last = performance.now();
     let frame = 0;
@@ -121,8 +145,10 @@ async function main() {
       hud.status(`Loading ${STORMS[next].name}`);
       run.destroy();
       id = next;
-      run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id);
+      storm = await loadJSON<StormAsset>(`storms/${id}.json`);
+      run = await Run.start(device, shelf, bay, storm, id);
       attach();
+      await describe(storm);
       target = 0;
       playing = true;
       hud.status('');
@@ -139,8 +165,10 @@ async function main() {
       run.encode(enc, target);
       const view = camera.update(dtReal);
       const proj = perspective(0.75, renderer.aspect, view.distance * 0.02, view.distance * 30);
+      const viewProj = multiply(proj, view.matrix);
+      overlay.draw(viewProj, track, target, gauges, view.distance);
       renderer.render({
-        viewProj: multiply(proj, view.matrix), verticalScale: view.verticalScale,
+        viewProj, verticalScale: view.verticalScale,
         surgeReference: 0, exposure: 1, time: target, showMax: false,
       }, enc);
       device.queue.submit([enc.finish()]);
@@ -150,6 +178,7 @@ async function main() {
           hud.time(run.epoch0 + c.bay.t, run.duration > 0 ? c.bay.t / run.duration : 0, STORMS[id].name);
         }).finally(() => { adapting = false; });
       }
+      (window as unknown as { simHours: number }).simHours = target / 3600;
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
