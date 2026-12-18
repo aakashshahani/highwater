@@ -1,5 +1,5 @@
 // Copy what the app needs from the data pipeline's output into public/data.
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +12,13 @@ const copy = (from, to, keep) => {
 };
 copy('web', 'grids', (f) => /^(shelf|bay)\.(bin|json)$/.test(f));
 copy('storms', 'storms', (f) => f.endsWith('.json'));
-copy('gauges', 'gauges', (f) => f.endsWith('.json') && f !== 'stations.json');
+// the app only places and names the gauges; their measured series (2 MB a storm) stay behind
+mkdirSync(join(dst, 'gauges'), { recursive: true });
+for (const f of readdirSync(join(src, 'gauges')).filter((f) => f.endsWith('.json') && f !== 'stations.json')) {
+  const g = JSON.parse(readFileSync(join(src, 'gauges', f), 'utf8'));
+  const stations = g.stations.map(({ id, name, lat, lon }) => ({ id, name, lat, lon }));
+  writeFileSync(join(dst, 'gauges', f), JSON.stringify({ storm: g.storm, datum: g.datum, stations }));
+}
 if (existsSync(join(src, 'proof'))) copy('proof', 'proof', (f) => f === 'proof.json');
 if (existsSync(join(src, 'story'))) copy('story', 'story', (f) => f.endsWith('.json'));
 if (existsSync(join(src, 'checkpoints'))) copy('checkpoints', 'checkpoints', (f) => /\.(bin|json)$/.test(f));
