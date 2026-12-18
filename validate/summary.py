@@ -31,8 +31,15 @@ UNRESOLVED = {"8726674": "East Bay: moves 0.40 m (Helene peak) and 0.28 m (Ian l
                          "its port channel is not resolved"}
 
 
+TAG = ""  # "" = parametric storm runs; "_hrrr" = HRRR analysed winds (python validate/summary.py hrrr)
+
+
+def run_path(storm: str) -> Path:
+    return OUT / f"hindcast_gpu_{storm}_bay{TAG}.json"
+
+
 def score_storm(storm: str):
-    run = json.loads((OUT / f"hindcast_gpu_{storm}_bay.json").read_text())
+    run = json.loads(run_path(storm).read_text())
     gauges = {g["id"]: g for g in json.loads((ROOT / "data/out/gauges" / f"{storm}.json").read_text())["stations"]}
     t0 = epoch(START[storm] + ":00Z")
     times = np.array(run["times"])
@@ -59,7 +66,7 @@ def check_stamps(storms):
     and all must share the commit and settings. A stale or hand-edited run stops the report."""
     stamps = {}
     for storm in storms:
-        run = json.loads((OUT / f"hindcast_gpu_{storm}_bay.json").read_text())
+        run = json.loads(run_path(storm).read_text())
         st = run.get("stamp")
         if not st:
             raise SystemExit(f"{storm}: run has no stamp (made before stamping, or by hand); rerun it")
@@ -74,14 +81,14 @@ def check_stamps(storms):
 
 def main():
     doc = {}
-    present = [s for s in STORMS if (OUT / f"hindcast_gpu_{s}_bay.json").exists()]
+    present = [s for s in STORMS if run_path(s).exists()]
     stamp = check_stamps(present)
     print(f"All runs from commit {stamp[0]} with settings {stamp[1]}" if stamp else "No runs")
     print()
     print("| Storm | Set | Gauges | Mean abs peak error | Tampa Bay abs peak error | Tampa Bay abs lowest-level error | Mean RMSE |")
     print("|---|---|---|---|---|---|---|")
     for storm, role in STORMS.items():
-        if not (OUT / f"hindcast_gpu_{storm}_bay.json").exists():
+        if not run_path(storm).exists():
             continue
         rows = score_storm(storm)
         doc[storm] = {"role": role, "gauges": rows}
@@ -102,8 +109,13 @@ def main():
                   f"{r['low_obs']:.2f} | {r['low_model']:.2f} | {r['rmse']:.2f} |")
         print()
     print("Not averaged: " + "; ".join(UNRESOLVED.values()))
-    (OUT / "summary.json").write_text(json.dumps({"excluded": EXCLUDE, "unresolved": UNRESOLVED, "storms": doc}, indent=1))
+    (OUT / f"summary{TAG}.json").write_text(json.dumps({"excluded": EXCLUDE, "unresolved": UNRESOLVED, "storms": doc}, indent=1))
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "hrrr":
+        TAG = "_hrrr"
+        # every storm was seen before with parametric winds; HRRR's drag ceiling was chosen on Helene only
+        STORMS = {"helene-2024": "in-sample", "milton-2024": "not tuned on (seen before)",
+                  "ian-2022": "not tuned on (seen before)", "idalia-2023": "not tuned on (seen before)"}
     main()
