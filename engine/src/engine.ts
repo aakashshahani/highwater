@@ -333,26 +333,35 @@ export class Simulation {
     return new Float32Array(await this.read(this.STATS, this.nx * this.ny * 16));
   }
 
-  // staging buffers are reused, one per read size
-  private staging = new Map<number, GPUBuffer>();
+  // staging buffers are reused: a free list per read size, so reads in flight at the same
+  // time (an inspection read during the app's own) each get their own buffer. Sharing one
+  // made the second read fail ("outstanding map pending") and its copy be dropped.
+  private staging = new Map<number, GPUBuffer[]>();
+  private destroyed = false;
 
   async read(src: GPUBuffer, bytes: number): Promise<ArrayBuffer> {
-    let staging = this.staging.get(bytes);
-    if (!staging) {
-      staging = this.device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-      this.staging.set(bytes, staging);
+    if (this.destroyed) throw new Error('read from a destroyed simulation');
+    let free = this.staging.get(bytes);
+    if (!free) this.staging.set(bytes, (free = []));
+    const staging = free.pop() ?? this.device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    try {
+      const enc = this.device.createCommandEncoder();
+      enc.copyBufferToBuffer(src, 0, staging, 0, bytes);
+      this.device.queue.submit([enc.finish()]);
+      await staging.mapAsync(GPUMapMode.READ);
+      const out = staging.getMappedRange().slice(0);
+      staging.unmap();
+      if (this.destroyed) staging.destroy(); else free.push(staging);
+      return out;
+    } catch (e) {
+      staging.destroy();
+      throw e;
     }
-    const enc = this.device.createCommandEncoder();
-    enc.copyBufferToBuffer(src, 0, staging, 0, bytes);
-    this.device.queue.submit([enc.finish()]);
-    await staging.mapAsync(GPUMapMode.READ);
-    const out = staging.getMappedRange().slice(0);
-    staging.unmap();
-    return out;
   }
 
   destroy() {
-    for (const b of this.staging.values()) b.destroy();
+    this.destroyed = true;
+    for (const list of this.staging.values()) for (const b of list) b.destroy();
     for (const b of [this.params, this.paramsStage, this.ctl, this.U0, this.U1, this.S, this.F, this.FX, this.FY, this.BND, this.STATS]) b.destroy();
   }
 }

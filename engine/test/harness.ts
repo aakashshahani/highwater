@@ -14,6 +14,7 @@ declare global {
     runNested: (input: NestedInput) => Promise<NestedOutput>;
     nestTest: (input: NestTestInput) => Promise<NestTestOutput>;
     benchSteps: (n: number, steps: number) => Promise<number>;
+    concurrentReads: (n: number, reads: number) => Promise<{ wrong: number; errors: string[] }>;
     griddedFields: (input: { meta: ForcingMeta; data: string; cell: { x0: number; y0: number; dx: number; nx: number; ny: number };
       epoch0: number; ramp: number; law: string; times: number[] }) => Promise<string[]>;
   }
@@ -273,6 +274,29 @@ window.benchSteps = async (n: number, steps: number) => {
   const ms = performance.now() - t0;
   sim.destroy();
   return ms / steps;
+};
+
+// Many reads of the same size at once (as when an inspection script reads while the app
+// does): every one must return the right data, none may fail.
+window.concurrentReads = async (n: number, reads: number) => {
+  const z = new Float32Array(n * n).fill(-10);
+  const sim = await Simulation.create(device, { nx: n, ny: n, dx: 100, dy: 100, z });
+  const eta = new Float32Array(n * n).map((_, k) => (k % 97) * 0.01);
+  sim.setState(eta);
+  const errors: string[] = [];
+  let wrong = 0;
+  const all = await Promise.allSettled([
+    ...Array.from({ length: reads }, () => sim.readState()),
+    ...Array.from({ length: reads }, () => sim.readControl()),
+  ]);
+  for (const r of all) {
+    if (r.status === 'rejected') { errors.push(String(r.reason)); continue; }
+    const v = r.value as { eta?: Float32Array; t?: number };
+    if (v.eta && v.eta.some((x, k) => x !== eta[k])) wrong++;
+    if (v.t !== undefined && v.t !== 0) wrong++;
+  }
+  sim.destroy();
+  return { wrong, errors };
 };
 
 window.harnessReady = true;

@@ -129,3 +129,11 @@ describe('engine vs reference solver', () => {
     });
   }
 });
+
+describe('reading the GPU back', () => {
+  it('serves many reads of the same size at once, each with the right data', async () => {
+    const r = await harness.page.evaluate(() => window.concurrentReads(64, 6));
+    expect(r.errors).toEqual([]);
+    expect(r.wrong).toBe(0);
+  });
+});
