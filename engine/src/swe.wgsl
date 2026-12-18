@@ -137,13 +137,25 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
   if (eta_bc) {
     let n_edge = 2u * (P.nx + P.ny);
     if (P.nested == 1u) {
-      // a nested grid's ghosts are the parent's water, two cells deep, current included,
-      // so the scheme stays second order at the edge and waves pass in undamped
-      c.eta = max(BND[layer * n_edge + edge], c.z);
-      c.h = c.eta - c.z;
-      let wet = c.h > H_DRY;
-      c.u = select(0.0, BND[(2u + layer) * n_edge + edge], wet);
-      c.v = select(0.0, BND[(4u + layer) * n_edge + edge], wet);
+      let pe = BND[layer * n_edge + edge];
+      if (pe < -9.0e3) {
+        // the parent has no water here (nest.wgsl's -1e4): the edge is land, so it holds the
+        // child's water like a wall. A dry ghost at the edge cell's bed would drain a pond
+        // against it, every stage, for good (engine/test/nest.test.ts)
+        var mi = ii;
+        var mj = jj;
+        if (normal_x) { mi = select(2 * nx - 1 - i, -1 - i, i < 0); } else { mj = select(2 * ny - 1 - j, -1 - j, j < 0); }
+        c = load(stage, u32(mi), u32(mj));
+        if (normal_x) { c.u = -c.u; } else { c.v = -c.v; }
+      } else {
+        // a nested grid's ghosts are the parent's water, two cells deep, current included,
+        // so the scheme stays second order at the edge and waves pass in undamped
+        c.eta = max(pe, c.z);
+        c.h = c.eta - c.z;
+        let wet = c.h > H_DRY;
+        c.u = select(0.0, BND[(2u + layer) * n_edge + edge], wet);
+        c.v = select(0.0, BND[(4u + layer) * n_edge + edge], wet);
+      }
     } else if (radiate) {
       // characteristic boundary (mirrors ref/swe.py): the outgoing invariant u_n + 2c from
       // the edge cell, the incoming -2c from the outside sea at rest at BND

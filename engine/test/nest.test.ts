@@ -86,6 +86,13 @@ describe('nesting', () => {
     }
   });
 
+  it('holds a pond against an edge where the parent has no water (the edge is land, not a drain)', async () => {
+    const r = await harness.page.evaluate(() => window.nestDryEdge());
+    expect(r.v0).toBeGreaterThan(0);
+    expect(Math.abs(r.v1 - r.v0) / r.v0).toBeLessThan(1e-6);
+    expect(r.maxSpeed).toBeLessThan(1e-6);
+  });
+
   it('flags a child whose clock is outside its two samples (edge from the wrong time)', async () => {
     const g = await harness.page.evaluate(() => window.nestGuard());
     expect(g.before).toBe(0);

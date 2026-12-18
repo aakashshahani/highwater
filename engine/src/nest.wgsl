@@ -86,7 +86,7 @@ fn nest_sample(@builtin(global_invocation_id) gid: vec3u) {
   }
   // into the older slot, which nest_commit then makes the newest
   let base = (1u - SL.newest) * 3u * NP.n_points;
-  // no wet parent cell around: leave the child's edge dry (far below any ground)
+  // no wet parent cell around: a marker the child reads as land, a wall (swe.wgsl)
   SERIES[base + e] = select(-1.0e4, sum / max(wsum, 1e-12), wsum > 0.0);
   // velocity = interpolated discharge / interpolated depth (keeps the flux)
   SERIES[base + NP.n_points + e] = select(0.0, qx / max(hsum, 1e-6), hsum > 1e-6);

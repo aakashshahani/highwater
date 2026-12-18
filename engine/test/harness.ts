@@ -17,6 +17,7 @@ declare global {
     concurrentReads: (n: number, reads: number) => Promise<{ wrong: number; errors: string[] }>;
     nestGuard: () => Promise<{ before: number; after: number; stopped: string }>;
     cellReads: () => Promise<{ same: boolean; rejected: string }>;
+    nestDryEdge: () => Promise<{ v0: number; v1: number; maxSpeed: number }>;
     griddedFields: (input: { meta: ForcingMeta; data: string; cell: { x0: number; y0: number; dx: number; nx: number; ny: number };
       epoch0: number; ramp: number; law: string; times: number[] }) => Promise<string[]>;
   }
@@ -362,6 +363,35 @@ window.cellReads = async () => {
   try { await sim.readCells([n * n]); } catch (e) { rejected = String(e); }
   sim.destroy();
   return { same: cells.every((k, i) => some[i] === all.eta[k]), rejected };
+};
+
+// A pond in the child whose whole edge borders dry land in the parent: the edge is land, so
+// the pond must keep its water and stay still (it must not drain out through the edge).
+window.nestDryEdge = async () => {
+  const pz = new Float32Array(30 * 30).fill(5);   // parent: all land, no water anywhere
+  const parent = await Simulation.create(device, { nx: 30, ny: 30, dx: 100, dy: 100, z: pz });
+  parent.setState(pz);
+  const cn = 60, cdx = 25;
+  const cz = new Float32Array(cn * cn).fill(-1);  // child: a 1 m deep pond out to its edges
+  const child = await Simulation.create(device, { nx: cn, ny: cn, dx: cdx, dy: cdx, z: cz,
+    bc: { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, nested: true });
+  child.setState(new Float32Array(cn * cn));
+  const nest = await Nest.link(device, parent, { x0: 0, y0: 0, dx: 100, nx: 30, ny: 30 },
+    child, { x0: 750, y0: 750, dx: cdx, nx: cn, ny: cn });
+  nest.prime();
+  const vol = async () => (await child.readState()).eta.reduce((a, e, k) => a + Math.max(e - cz[k], 0), 0) * cdx * cdx;
+  const v0 = await vol();
+  for (let t = 60; t <= 1200; t += 60) {
+    await parent.runUntil(t, 'auto');
+    nest.sample();
+    await child.runUntil(t, 'auto');
+  }
+  const st = await child.readState();
+  let maxSpeed = 0;
+  for (let k = 0; k < cn * cn; k++) maxSpeed = Math.max(maxSpeed, Math.hypot(st.hu[k], st.hv[k]));
+  const v1 = await vol();
+  for (const x of [nest, parent, child]) x.destroy();
+  return { v0, v1, maxSpeed };
 };
 
 window.harnessReady = true;
