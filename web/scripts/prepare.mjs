@@ -20,6 +20,6 @@ for (const f of readdirSync(join(src, 'gauges')).filter((f) => f.endsWith('.json
   writeFileSync(join(dst, 'gauges', f), JSON.stringify({ storm: g.storm, datum: g.datum, stations }));
 }
 if (existsSync(join(src, 'proof'))) copy('proof', 'proof', (f) => f === 'proof.json');
-if (existsSync(join(src, 'story'))) copy('story', 'story', (f) => f.endsWith('.json'));
+if (existsSync(join(src, 'story'))) copy('story', 'story', (f) => f.endsWith('.json') || f.endsWith('_bay_etamax.bin'));
 if (existsSync(join(src, 'checkpoints'))) copy('checkpoints', 'checkpoints', (f) => /\.(bin|json)$/.test(f));
 console.log('data copied to public/data');

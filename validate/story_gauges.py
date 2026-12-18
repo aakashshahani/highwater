@@ -7,6 +7,7 @@ cells as the committed hindcast, and the measured surge from validate/scoring.py
 """
 from __future__ import annotations
 
+import base64
 import json
 import sys
 from pathlib import Path
@@ -54,4 +55,9 @@ if __name__ == "__main__":
     for storm in sys.argv[1:] or ["helene-2024"]:
         d = build(storm)
         (dest / f"{storm}.json").write_text(json.dumps(d))
+        # the validated run's highest water in every bay cell (float32, row 0 south), for the
+        # what-if difference map
+        run = json.loads((ROOT / "validate" / "out" / f"hindcast_gpu_{storm}_bay.json").read_text())
+        eta_max = np.frombuffer(base64.b64decode(run["etaMax"]), dtype="<f4")
+        (dest / f"{storm}_bay_etamax.bin").write_bytes(eta_max.tobytes())
         print(storm, [(g["name"], g["grid"], g["cell"]) for g in d["gauges"]])
