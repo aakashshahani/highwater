@@ -15,20 +15,24 @@ interface Summary {
   storms: Record<string, { role: string; gauges: GaugeRow[]; averages: Averages }>;
 }
 interface Parity { storm: string; from: number; compared: number; worstDiffM: number; cellsOver1mm: number; bad: number }
-interface Proof { start: Record<string, string>; forcings: { parametric: Summary; hrrr: Summary }; convergence: string; parity: Parity[] }
+interface Proof { start: Record<string, string>; forcings: { parametric: Summary; hrrr: Summary }; convergence: string | null; convergence_note: string | null; parity: Parity[] }
 
 const NAMES: Record<string, string> = { 'helene-2024': 'Helene, 2024', 'milton-2024': 'Milton, 2024', 'ian-2022': 'Ian, 2022', 'idalia-2023': 'Idalia, 2023' };
-const m = (v: number, d = 2) => `${v.toFixed(d)} m`;
+// fixed decimals without a minus sign on zero (-0.004 shows as 0.00, not -0.00)
+const fx = (v: number, d = 2) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d);
+const m = (v: number, d = 2) => `${fx(v, d)} m`;
+const ROLE: Record<string, string> = { 'in-sample': 'tuned on' };
+const role = (r: string) => ROLE[r] ?? r;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 function averagesTable(s: Summary) {
   const rows = Object.entries(s.storms).map(([id, d]) => `
-    <tr><td>${NAMES[id] ?? id}</td><td>${esc(d.role)}</td><td class="n">${d.averages.gauges}</td>
+    <tr><td>${NAMES[id] ?? id}</td><td>${esc(role(d.role))}</td><td class="n">${d.averages.gauges}</td>
       <td class="n">${m(d.averages.tampa_bay_abs_peak_err)}</td><td class="n">${m(d.averages.tampa_bay_abs_low_err)}</td>
       <td class="n">${m(d.averages.mean_abs_peak_err)}</td><td class="n">${m(d.averages.mean_rmse)}</td></tr>`).join('');
-  return `<table><thead><tr><th>Storm</th><th>Set</th><th class="n">Gauges</th><th class="n">Tampa Bay peak error</th>
+  return `<div class="scroll"><table><thead><tr><th>Storm</th><th>Set</th><th class="n">Gauges</th><th class="n">Tampa Bay peak error</th>
     <th class="n">Tampa Bay lowest-level error</th><th class="n">All gauges, peak error</th><th class="n">All gauges, RMSE</th></tr></thead>
-    <tbody>${rows}</tbody></table>
+    <tbody>${rows}</tbody></table></div>
     <p class="fine">Mean absolute errors. All runs from commit <code>${esc(s.commit)}</code>, clean, with the same settings
       (<code>${esc(JSON.stringify(s.settings))}</code>).</p>`;
 }
@@ -48,7 +52,7 @@ function plot(g: GaugeRow) {
     .map((v) => `<line x1="${pad}" x2="${W - pad}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? 'rgba(232,238,246,0.28)' : 'rgba(232,238,246,0.08)'}"/>
       <text x="${W - pad}" y="${y(v) - 2}" text-anchor="end" font-size="8" fill="#4b5666">${v} m</text>`).join('');
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
-      aria-label="${esc(g.name)}: measured peak ${g.peak_obs.toFixed(2)} m, model ${g.peak_model.toFixed(2)} m">
+      aria-label="${esc(g.name)}: measured peak ${fx(g.peak_obs)} m, model ${fx(g.peak_model)} m">
     ${ticks}<g fill="#c9b98f">${dots}</g><path d="${line}" fill="none" stroke="#5ad7ff" stroke-width="1.4"/></svg>`;
 }
 
@@ -59,12 +63,12 @@ function gaugeCards(s: Summary, storm: string) {
       <div class="head"><span>${esc(g.name)}</span><span class="where">${g.tampa_bay ? 'Tampa Bay' : 'Gulf coast'}, ${g.grid === 'bay' ? '150 m grid' : '2.5 km grid'}</span></div>
       ${plot(g)}
       <div class="vals">
-        <span>peak<b>${g.peak_obs.toFixed(2)} / ${g.peak_model.toFixed(2)}</b></span>
-        <span>lowest<b>${g.low_obs.toFixed(2)} / ${g.low_model.toFixed(2)}</b></span>
-        <span>RMSE<b>${g.rmse.toFixed(2)}</b></span>
+        <span>peak<b>${fx(g.peak_obs)} / ${fx(g.peak_model)}</b></span>
+        <span>lowest<b>${fx(g.low_obs)} / ${fx(g.low_model)}</b></span>
+        <span>RMSE<b>${fx(g.rmse)}</b></span>
       </div>
       ${s.unresolved[g.id] ? `<div class="note">Not in the averages: ${esc(s.unresolved[g.id])}</div>` : ''}
-      <div class="fine">Model read ${g.probe_km.toFixed(1)} km from the gauge; peak timing ${g.peak_time_err_h >= 0 ? '+' : ''}${g.peak_time_err_h.toFixed(1)} h.</div>
+      <div class="fine">Model read ${g.probe_km.toFixed(1)} km from the gauge; model peak ${Math.abs(g.peak_time_err_h) < 0.05 ? 'on time' : `${Math.abs(g.peak_time_err_h).toFixed(1)} h ${g.peak_time_err_h > 0 ? 'late' : 'early'}`}.</div>
     </div>`).join('')}</div>`;
 }
 
@@ -85,8 +89,8 @@ function markdown(src: string) {
       }
       i--;
       const [head, ...body] = rows;
-      out.push(`<table><thead><tr>${head.map((h, k) => `<th class="${k ? 'n' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${
-        body.map((r) => `<tr>${r.map((c, k) => `<td class="${k ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      out.push(`<div class="scroll"><table><thead><tr>${head.map((h, k) => `<th class="${k ? 'n' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${
+        body.map((r) => `<tr>${r.map((c, k) => `<td class="${k ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
       continue;
     }
     if (l.trim()) out.push(`<p>${esc(l)}</p>`);
@@ -139,13 +143,13 @@ function render(p: Proof) {
     ${Object.keys(par.excluded).length ? `<p class="fine">Left out: ${Object.entries(par.excluded).map(([k, v]) => `${k}, ${esc(v)}`).join('; ')}.</p>` : ''}
 
     <h2>Does the answer depend on the grid?</h2>
-    <div class="md">${markdown(p.convergence)}</div>
+    ${p.convergence ? `<div class="md">${markdown(p.convergence)}</div>` : `<p>${esc(p.convergence_note ?? 'Not yet run on the current code.')}</p>`}
 
     <h2>Is the site the same model?</h2>
     <p>Each storm replayed in the site itself (live, as a visitor sees it) and compared with the checked run above,
       cell by cell, by its highest water over the whole storm.</p>
-    <table><thead><tr><th>Storm</th><th>Run</th><th class="n">Cells</th><th class="n">Largest difference</th><th class="n">Cells over 1 mm</th></tr></thead>
-      <tbody>${parity}</tbody></table>
+    <div class="scroll"><table><thead><tr><th>Storm</th><th>Run</th><th class="n">Cells</th><th class="n">Largest difference</th><th class="n">Cells over 1 mm</th></tr></thead>
+      <tbody>${parity}</tbody></table></div>
 
     <h2>What it does not model</h2>
     <ul>
@@ -169,7 +173,7 @@ function render(p: Proof) {
   const draw = () => {
     tabs(document.getElementById('forcing')!, [['parametric', 'Track-built winds (the site)'], ['hrrr', 'Analysed winds']], 'forcing');
     const s = p.forcings[state.forcing];
-    tabs(document.getElementById('storm')!, Object.keys(s.storms).map((k) => [k, `${NAMES[k] ?? k} (${s.storms[k].role})`]), 'storm');
+    tabs(document.getElementById('storm')!, Object.keys(s.storms).map((k) => [k, `${NAMES[k] ?? k} (${role(s.storms[k].role)})`]), 'storm');
     document.getElementById('gauges')!.innerHTML = gaugeCards(s, state.storm);
   };
   draw();
