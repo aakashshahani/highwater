@@ -21,6 +21,7 @@ const STORMS: Record<string, { name: string; start: string; end: string }> = {
 };
 const MANNING = 0.022;
 const RAMP_S = 12 * 3600;
+const NEST_LEAD_S = 120;     // = the nesting sample interval of the validated runs (engine/scripts/hindcast.ts CHUNK)
 
 async function gpu(): Promise<GPUDevice> {
   if (!navigator.gpu) throw new Error('This browser has no WebGPU. Chrome, Edge or Safari 26 and later have it.');
@@ -58,15 +59,18 @@ class Run {
     r.bay.setState(bay.z.map((z) => Math.max(0, z)));
     r.stormShelf = await StormForcing.attach(device, r.shelf, storm, shelf.lat, shelf.lon, { epoch0: r.epoch0, ramp: RAMP_S });
     r.stormBay = await StormForcing.attach(device, r.bay, storm, bay.lat, bay.lon, { epoch0: r.epoch0, ramp: RAMP_S, openBoundary: false });
-    r.nest = await Nest.link(device, r.shelf, shelf, r.bay, bay);
-    r.nest.prime(0);
+    // the shelf may run at most one sample interval past what the bay has caught up to, so
+    // samples are as close together as in the validated runs (validate: CHUNK, 120 s)
+    r.nest = await Nest.link(device, r.shelf, shelf, r.bay, bay, { maxLead: NEST_LEAD_S });
+    r.nest.prime();
     return r;
   }
 
-  /** Advance both grids to time t inside one command buffer: shelf, edge sample, bay. */
+  /** Advance both grids toward time t inside one command buffer: shelf, edge sample, bay.
+   * Neither may get there this frame; the nest keeps the bay on the shelf's real clock. */
   encode(enc: GPUCommandEncoder, t: number) {
     this.shelf.encodeUntil(enc, t, this.stepsShelf);
-    this.nest.encodeSample(enc, t);
+    this.nest.encodeSample(enc);
     this.bay.encodeUntil(enc, t, this.stepsBay);
     this.t = t;
   }
@@ -79,7 +83,10 @@ class Run {
     const fit = (got: { t: number; dt: number }, steps: number) =>
       got.t < target - 1 ? Math.min(steps * 2, 200) : Math.max(4, Math.ceil(steps * 0.9));
     this.stepsShelf = fit(a, this.stepsShelf);
-    this.stepsBay = fit(b, this.stepsBay);
+    // the bay can only follow the shelf: enough steps to cover what the shelf does in a frame
+    // (its steps are finer), and no more, since steps held at the shelf's clock are wasted
+    if (a.dt > 0 && b.dt > 0) this.stepsBay = Math.min(400, Math.ceil((this.stepsShelf * a.dt) / b.dt * 1.2) + 2);
+    else this.stepsBay = fit(b, this.stepsBay);
     return { shelf: a, bay: b };
   }
 
@@ -138,6 +145,8 @@ async function main() {
       }
     };
     attach();
+    // dev builds only: the live run, for inspection scripts (scripts/*.mjs)
+    if (import.meta.env.DEV) Object.assign(window, { __hw: { get run() { return run; }, shelf, bay, pause: () => { playing = false; } } });
     const overlay = new Overlay(document.getElementById('overlay') as HTMLCanvasElement);
     let track: TrackPoint[] = [];
     let gauges: GaugeMark[] = [];
