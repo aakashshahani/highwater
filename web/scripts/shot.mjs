@@ -24,7 +24,7 @@ page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warn') con
 page.on('pageerror', (e) => console.error('[page error]', e.message));
 await page.goto(`http://localhost:${port}/?${query}`);
 for (const h of hours) {
-  await page.waitForFunction((x) => (window.simHours ?? 0) >= x, { timeout: 180_000, polling: 200 }, h);
+  await page.waitForFunction((x) => (window.simHours ?? 0) >= x, { timeout: 900_000, polling: 500 }, h);
   const file = join(out, `${query.replace(/[^a-z0-9]+/gi, '_')}_h${h}.png`);
   await page.screenshot({ path: file });
   console.log(file);

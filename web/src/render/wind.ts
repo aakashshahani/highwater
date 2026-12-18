@@ -30,7 +30,7 @@ export class WindStreaks {
     this.count = count;
     this.src = src;
     this.uniform = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.particles = device.createBuffer({ size: count * 32, usage: GPUBufferUsage.STORAGE });  // zero = respawn
+    this.particles = device.createBuffer({ size: count * 32, usage: GPUBufferUsage.STORAGE });  // zero life = respawn
     const module = device.createShaderModule({ code: WIND_WGSL });
     this.advectPipe = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'advect' } });
     this.drawPipe = device.createRenderPipeline({
@@ -48,8 +48,8 @@ export class WindStreaks {
       layout: pipe.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: this.uniform } },
-        ...(withF ? [{ binding: 1, resource: { buffer: src.F } }] : []),
-        { binding: 2, resource: { buffer: this.particles } },
+        ...(withF ? [{ binding: 1, resource: { buffer: src.F } }, { binding: 2, resource: { buffer: this.particles } }]
+          : [{ binding: 3, resource: { buffer: this.particles } }]),
       ],
     });
     this.computeGroup = entries(this.advectPipe, true);
@@ -64,7 +64,7 @@ export class WindStreaks {
     f.set(viewProj, 0);
     f.set([this.src.originX, this.src.originY, this.src.dx, 0], 16);
     u.set([this.src.nx, this.src.ny, this.count, this.frame++], 20);
-    f.set([secondsOfWind, secondsOfWind * 6, width, 0], 24);
+    f.set([secondsOfWind, secondsOfWind * 3, width, 0], 24);
     this.device.queue.writeBuffer(this.uniform, 0, b);
     const pass = encoder.beginComputePass();
     pass.setPipeline(this.advectPipe);

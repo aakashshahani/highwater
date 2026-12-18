@@ -13,7 +13,8 @@ struct Particle { pos: vec2f, prev: vec2f, age: f32, life: f32, speed: f32, seed
 
 @group(0) @binding(0) var<uniform> W: Params;
 @group(0) @binding(1) var<storage, read> F: array<vec4f>;
-@group(0) @binding(2) var<storage, read_write> P: array<Particle>;
+@group(0) @binding(2) var<storage, read_write> P: array<Particle>;  // compute: moves them
+@group(0) @binding(3) var<storage, read> PR: array<Particle>;        // vertex: draws them (same buffer)
 
 fn hash(n: u32) -> f32 {
   var x = n * 747796405u + 2891336453u;
@@ -84,7 +85,7 @@ struct VOut {
 // six vertices per particle: a thin quad from the tail to the head of its streak
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
-  let q = P[ii];
+  let q = PR[ii];
   let dir = q.pos - q.prev;
   let len = length(dir);
   let d = select(vec2f(1.0, 0.0), dir / len, len > 1e-6);
@@ -95,9 +96,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   var o: VOut;
   o.clip = W.view_proj * vec4f(p, 200.0, 1.0);
   // invisible in calm air, brightest in hurricane winds; fade in and out over a life
-  let strength = smoothstep(6.0, 35.0, q.speed);
+  let strength = smoothstep(8.0, 45.0, q.speed);
   let life = smoothstep(0.0, 12.0, q.age) * (1.0 - smoothstep(q.life - 12.0, q.life, q.age));
-  o.alpha = strength * life * (0.35 + 0.65 * q.seed);
+  o.alpha = 0.16 * strength * life * (0.35 + 0.65 * q.seed);
   o.along = corner.x;
   return o;
 }

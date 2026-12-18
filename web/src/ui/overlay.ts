@@ -14,7 +14,8 @@ export class Overlay {
     this.ctx = canvas.getContext('2d')!;
   }
 
-  draw(viewProj: Mat4, track: TrackPoint[], t: number, gauges: GaugeMark[], distance: number) {
+  /** drawEye false: the GPU draws the eye (render/eye.ts), in step with the wind field. */
+  draw(viewProj: Mat4, track: TrackPoint[], t: number, gauges: GaugeMark[], distance: number, drawEye = true) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (this.canvas.width !== Math.floor(w * dpr)) { this.canvas.width = Math.floor(w * dpr); this.canvas.height = Math.floor(h * dpr); }
@@ -44,7 +45,7 @@ export class Overlay {
     drawPath(future, 'rgba(232,238,246,0.22)', 1, [3, 5]);
     drawPath(past, 'rgba(232,238,246,0.75)', 1.25, []);
     c.setLineDash([]);
-    if (eye) {
+    if (eye && drawEye) {
       const s = at(eye.x, eye.y);
       if (s) {
         c.beginPath();

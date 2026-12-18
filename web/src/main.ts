@@ -7,6 +7,7 @@ import { Camera } from './render/camera';
 import { multiply, perspective } from './render/math';
 import { Renderer } from './render/renderer';
 import { WindStreaks } from './render/wind';
+import { EyeMarker } from './render/eye';
 import { type Grid, loadGrid, loadJSON } from './data';
 import { Hud } from './ui/hud';
 import { type GaugeMark, Overlay, type TrackPoint } from './ui/overlay';
@@ -110,13 +111,15 @@ async function main() {
     if (!STORMS[id]) id = 'helene-2024';
     let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id);
     let wind: WindStreaks | null = null;
+    let eye: EyeMarker | null = null;
     const particles = /iPhone|iPad|Android/.test(navigator.userAgent) ? 16_384 : 65_536;
     const attach = () => {
       renderer.clearGrids();
       wind = new WindStreaks(device, renderer.format, {
         F: run.shelf.buffers.F, nx: shelf.nx, ny: shelf.ny, dx: shelf.dx, originX: shelf.x0 - cx, originY: shelf.y0 - cy,
       }, particles, renderer.sampleCount);
-      renderer.extras = [(pass) => wind?.draw(pass)];
+      eye = new EyeMarker(device, renderer.format, run.stormShelf.stateBuffer, [cx, cy], renderer.sampleCount);
+      renderer.extras = [(pass) => wind?.draw(pass), (pass) => eye?.draw(pass)];
       const hole: [number, number, number, number] = [bay.x0 - cx, bay.y0 - cy, bay.x0 + bay.nx * bay.dx - cx, bay.y0 + bay.ny * bay.dx - cy];
       for (const [g, sim, h] of [[shelf, run.shelf, hole], [bay, run.bay, undefined]] as const) {
         const b = sim.buffers;
@@ -181,8 +184,9 @@ async function main() {
       const view = camera.update(dtReal);
       const proj = perspective(0.75, renderer.aspect, view.distance * 0.02, view.distance * 30);
       const viewProj = multiply(proj, view.matrix);
-      overlay.draw(viewProj, track, simT, gauges, view.distance);
-      wind?.update(enc, viewProj, view.distance / 4000, view.distance * 0.0012);
+      overlay.draw(viewProj, track, target, gauges, view.distance, false);
+      eye?.update(viewProj, canvas.clientWidth * Math.min(window.devicePixelRatio || 1, 2), canvas.clientHeight * Math.min(window.devicePixelRatio || 1, 2));
+      wind?.update(enc, viewProj, view.distance / 5000, view.distance * 0.0005);
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
         surgeReference: 0, exposure: 1, time: target, showMax: false,
