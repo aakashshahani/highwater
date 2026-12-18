@@ -31,7 +31,8 @@ named. Open items are listed as open, never left out.
 - [x] GPU forcing matches the reference within 0.1 Pa and 0.005% of peak stress
 - [x] Wind profile through NHC's radii; always decays outward (tests)
 - [x] Open-water wind checked against NDBC buoys and C-MAN stations (`validate/winds_buoys.py`): above 10 m/s the model is within about 15% (median ratio near 1.0; worst 0.60 at the C10 buoy in Milton, 1.33 at Venice in Milton). Harbour tide-station anemometers read 20-60% below the model (`validate/winds.py`), as expected for sheltered sensors: the storm's open-sea wind is not the main error
-- [ ] **Open: the drag ceiling chosen on Helene (0.0020) already binds at 19 m/s**, below where measurements show drag levelling off. Test a physically shaped drag law (rising to about 30 m/s, then levelling or falling), judged on Helene and the wind evidence only
+- [x] Drag law: the tuned cap (0.0020) sits at the peak of Zijlema et al. (2012)'s observed curve (2.03e-3); the published law, tried with a rule fixed beforehand, ran 4-5 cm low on Helene and was not adopted (`validate/drag_law.md`)
+- [ ] **Open: parametric winds near Tampa Bay run high in Helene (+6-14% at buoys) and low in Ian (-11%) and Milton (-15 to -40%)**; with surge ~ wind squared, tuning on Helene then leaves Ian/Milton set-down short. Remedy under way: drive hindcasts with analysed winds (NOAA HRRR, 3 km hourly)
 - [ ] **Open: Ian and Milton set-down about 30% too weak, on the Gulf side (Clearwater, Cedar Key) as well as in the bay.** Candidates: near-shore depth and resolution (convergence test), drag law, wind direction errors (station medians up to 20 deg)
 - [ ] Over-land wind reduction (land cover), which professional models include
 - [ ] Sensitivity: inflow angle, forward-motion share, boundary-layer factor
