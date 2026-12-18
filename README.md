@@ -1,5 +1,7 @@
 # highwater
 
+**Live: https://highwater-brown.vercel.app** · [the story](https://highwater-brown.vercel.app/?story) · [what if](https://highwater-brown.vercel.app/?whatif=milton-2024&north=50) · [how well it works](https://highwater-brown.vercel.app/proof.html) (WebGPU: Chrome, Edge, or Safari 26 and later)
+
 A hurricane storm-surge model that runs in the browser, on the visitor's own GPU (WebGPU).
 A hurricane's wind and low pressure push the Gulf of Mexico into Tampa Bay, computed live on
 two nested grids: the eastern Gulf at 2.5 km and Tampa Bay at 150 m. It is checked against
