@@ -26,7 +26,8 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 const t0 = Date.now();
-await page.goto(`http://localhost:${port}/?storm=${storm}&view=gulf&speed=21600${from}`);
+// EXTRA='budget=2000000&lite' adds URL settings (e.g. a slow device's per-frame budget)
+await page.goto(`http://localhost:${port}/?storm=${storm}&view=gulf&speed=21600${from}${process.env.EXTRA ? `&${process.env.EXTRA}` : ''}`);
 await page.waitForFunction(() => window.__hw?.run && window.simHours > 0, { timeout: 300_000, polling: 500 });
 const end = await page.evaluate(() => window.__hw.run.duration / 3600);
 await page.waitForFunction((x) => (window.simHours ?? 0) >= x - 1e-3, { timeout: 3_000_000, polling: 1000 }, end);
