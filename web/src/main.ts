@@ -94,10 +94,13 @@ class Run {
   /** Advance both grids toward time t inside one command buffer. Neither may get there this
    * frame; the nest keeps the bay on the shelf's real clock whatever happens. */
   encode(enc: GPUCommandEncoder, t: number) {
+    // stop only on a sample mark, as the validated runs do (their chunks end there): a stop
+    // anywhere else cuts a time step short and the run drifts from them by millimetres
+    const tEnd = Math.min(this.duration, Math.ceil(t / NEST_LEAD_S - 1e-9) * NEST_LEAD_S);
     for (let c = 0; c < this.cycles; c++) {
-      this.shelf.encodeUntil(enc, t, this.stepsShelf);
+      this.shelf.encodeUntil(enc, tEnd, this.stepsShelf);
       this.nest.encodeSample(enc);
-      this.bay.encodeUntil(enc, t, this.stepsBay);
+      this.bay.encodeUntil(enc, tEnd, this.stepsBay);
     }
     this.t = t;
   }
