@@ -189,8 +189,12 @@ for (const [i, g] of gauges.entries()) {
 const git = (args: string) => execSync(`git ${args}`, { cwd: ROOT }).toString().trim();
 const sourceDirty = git('status --porcelain -- engine/src engine/scripts engine/test ref data/*.py validate/*.py') !== '';
 const fingerprint = (rel: string) => createHash('sha256').update(readFileSync(join(ROOT, rel))).digest('hex').slice(0, 16);
+// `commit` is the last commit that changed the code that makes a run (the engine and this
+// script, the data pipeline), so commits elsewhere (pages, docs) during a batch of runs do
+// not split it; `head` is where the repository was.
 const stamp = {
-  commit: git('rev-parse --short HEAD'),
+  commit: git('log -1 --format=%h -- engine/src engine/scripts data/*.py'),
+  head: git('rev-parse --short HEAD'),
   dirty: sourceDirty,
   settings: { manning: MANNING, ramp_s: RAMP_S, cd_cap: asset.params.cd_cap, drag_law: asset.params.drag_law ?? 'garratt_cap', quant_s: QUANT, cfl: CFL, chunk_s: CHUNK,
               parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH, forcing: FORCING },
