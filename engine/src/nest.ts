@@ -98,16 +98,21 @@ export class Nest {
 
   /** Record the parent's edge levels at time t (call after the parent reaches t). */
   sample(t: number) {
+    const enc = this.device.createCommandEncoder();
+    this.encodeSample(enc, t);
+    this.device.queue.submit([enc.finish()]);
+  }
+
+  /** As sample(), recorded into an encoder (the parent's steps to t come first in it). */
+  encodeSample(enc: GPUCommandEncoder, t: number) {
     this.slot = 1 - this.slot;
     this.slotTimes[this.slot] = t;
     this.writeUniform();
-    const enc = this.device.createCommandEncoder();
     const pass = enc.beginComputePass();
     pass.setPipeline(this.pipes.nest_sample);
     pass.setBindGroup(0, this.groups.nest_sample);
     pass.dispatchWorkgroups(Math.ceil(this.nPoints / 64));
     pass.end();
-    this.device.queue.submit([enc.finish()]);
   }
 
   /** Fill both slots with the parent's current levels (at the start of a run). */

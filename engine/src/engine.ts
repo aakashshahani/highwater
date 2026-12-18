@@ -241,10 +241,20 @@ export class Simulation {
 
   /** Bind groups of other modules need these buffers. */
   get buffers() {
-    return { params: this.params, ctl: this.ctl, U0: this.U0, S: this.S, F: this.F, BND: this.BND };
+    return { params: this.params, ctl: this.ctl, U0: this.U0, S: this.S, F: this.F, BND: this.BND, STATS: this.STATS };
   }
 
   private last = { t: 0, dt: 0 };
+
+  /** For a live view: record `count` steps toward t_end without waiting on the GPU.
+   * Steps past t_end do nothing (dt = 0), so a generous count is safe. */
+  encodeUntil(encoder: GPUCommandEncoder, tEnd: number, count: number) {
+    if (tEnd !== this.tEnd) {
+      this.tEnd = tEnd;
+      this.writeParams();
+    }
+    this.encodeSteps(encoder, count);
+  }
 
   /** Step until t_end (seconds), checking progress every `batch` steps. With batch
    * 'auto', each submit holds about as many steps as the last time step suggests
