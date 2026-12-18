@@ -26,6 +26,7 @@ struct Out {
   @location(2) depth: f32,     // water depth (m)
   @location(3) ground: f32,    // bed elevation (m)
   @location(4) surface: f32,   // water surface (m)
+  @location(5) edge: f32,      // 0 at the grid's border, 1 a few dozen cells in
 };
 
 fn cell_index(i: i32, j: i32) -> u32 {
@@ -51,6 +52,11 @@ fn height(kind: u32, k: u32) -> f32 {
   return select(z - 1.0, eta, eta - z > 0.02);
 }
 
+fn neighbour(kind: u32, k: u32, own: f32) -> f32 {
+  if (kind == 1u && eta_at(k) - S[k].x <= 0.02) { return own; }
+  return height(kind, k);
+}
+
 @vertex
 fn vs(@builtin(vertex_index) vi: u32) -> Out {
   let nx = V.dims.x;
@@ -61,11 +67,12 @@ fn vs(@builtin(vertex_index) vi: u32) -> Out {
   let dx = V.origin.z;
   let zs = V.origin.w;
   let hgt = height(kind, k);
-  // normal from neighbouring heights
-  let hl = height(kind, cell_index(i - 1, j));
-  let hr = height(kind, cell_index(i + 1, j));
-  let hd = height(kind, cell_index(i, j - 1));
-  let hu = height(kind, cell_index(i, j + 1));
+  // normal from neighbouring heights; for water a dry neighbour counts as level with
+  // this cell, or every shoreline would shade as a cliff
+  let hl = neighbour(kind, cell_index(i - 1, j), hgt);
+  let hr = neighbour(kind, cell_index(i + 1, j), hgt);
+  let hd = neighbour(kind, cell_index(i, j - 1), hgt);
+  let hu = neighbour(kind, cell_index(i, j + 1), hgt);
   let n = normalize(vec3f(-(hr - hl) * zs / (2.0 * dx), -(hu - hd) * zs / (2.0 * dx), 1.0));
   let world = vec3f(V.origin.x + (f32(i) + 0.5) * dx, V.origin.y + (f32(j) + 0.5) * dx, hgt * zs);
   var o: Out;
@@ -77,6 +84,8 @@ fn vs(@builtin(vertex_index) vi: u32) -> Out {
   o.depth = max(eta - z, 0.0);
   o.ground = z;
   o.surface = eta;
+  let border = f32(min(min(i, j), min(i32(V.dims.x) - 1 - i, i32(V.dims.y) - 1 - j)));
+  o.edge = select(1.0, smoothstep(0.0, 40.0, border), V.hole.x < 1e11);  // only the outer grid (the one with a hole) fades
   return o;
 }
 
@@ -86,6 +95,8 @@ fn in_hole(p: vec2f) -> bool {
 
 @fragment
 fn fs_terrain(o: Out) -> @location(0) vec4f {
+  // derivatives must come before any discard (uniform control flow)
+  let zw = max(fwidth(o.ground), 1e-4);
   if (in_hole(o.world.xy)) { discard; }
   let lambert = max(dot(normalize(o.normal), V.light.xyz), 0.0);
   let shade = V.light.w + (1.0 - V.light.w) * lambert;
@@ -97,11 +108,11 @@ fn fs_terrain(o: Out) -> @location(0) vec4f {
   c = c * shade;
   // 1 m contours on low land, fading out above 10 m
   if (z > 0.0 && z < 10.0) {
-    let f = abs(fract(z + 0.5) - 0.5) / max(fwidth(z), 1e-4);
+    let f = abs(fract(z + 0.5) - 0.5) / zw;
     let line = 1.0 - clamp(f, 0.0, 1.0);
     c = mix(c, vec3f(0.30, 0.34, 0.40), 0.55 * line * (1.0 - z / 10.0));
   }
-  return vec4f(c, 1.0);
+  return vec4f(mix(vec3f(0.012, 0.016, 0.028), c, o.edge), 1.0);
 }
 
 @fragment
@@ -128,5 +139,5 @@ fn fs_water(o: Out) -> @location(0) vec4f {
   // a little sky in the surface
   let fres = pow(1.0 - max(n.z, 0.0), 3.0);
   c = c + fres * vec3f(0.08, 0.10, 0.14);
-  return vec4f(c * V.style.z, alpha);
+  return vec4f(mix(vec3f(0.012, 0.016, 0.028), c * V.style.z, o.edge), alpha);
 }

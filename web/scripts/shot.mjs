@@ -20,7 +20,7 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
-page.on('console', (m) => { if (m.type() === 'error') console.error('[page]', m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warn') console.error('[page]', m.text().slice(0, 400)); });
 page.on('pageerror', (e) => console.error('[page error]', e.message));
 await page.goto(`http://localhost:${port}/?${query}`);
 for (const h of hours) {

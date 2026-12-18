@@ -24,7 +24,9 @@ async function gpu(): Promise<GPUDevice> {
   if (!navigator.gpu) throw new Error('This browser has no WebGPU. Chrome, Edge or Safari 26 and later have it.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('No GPU adapter available.');
-  return adapter.requestDevice();
+  const device = await adapter.requestDevice();
+  device.addEventListener('uncapturederror', (e) => console.error('WebGPU:', (e as GPUUncapturedErrorEvent).error.message));
+  return device;
 }
 
 class Run {
@@ -70,6 +72,8 @@ class Run {
   /** Check, without stalling the frame, how far the GPU got, and size the next batches. */
   async adapt(target: number) {
     const [a, b] = await Promise.all([this.shelf.readControl(), this.bay.readControl()]);
+    this.shelf.check(a);  // throws on any impossible state; the loop stops and says so
+    this.bay.check(b);
     const fit = (got: { t: number; dt: number }, steps: number) =>
       got.t < target - 1 ? Math.min(steps * 2, 200) : Math.max(4, Math.ceil(steps * 0.9));
     this.stepsShelf = fit(a, this.stepsShelf);
@@ -134,6 +138,7 @@ async function main() {
     let playing = true;
     let speed = Number(params.get('speed') ?? 3600);  // simulated seconds per real second
     let target = 0;
+    let simT = 0;          // where the GPU actually is (read back every few frames)
     let last = performance.now();
     let frame = 0;
     let adapting = false;
@@ -150,6 +155,7 @@ async function main() {
       attach();
       await describe(storm);
       target = 0;
+      simT = 0;
       playing = true;
       hud.status('');
       history.replaceState(null, '', `?storm=${id}`);
@@ -161,12 +167,14 @@ async function main() {
       const dtReal = Math.min((now - last) / 1000, 0.1);
       last = now;
       if (playing) target = Math.min(run.duration, target + speed * dtReal);
+      // never ask for more than the GPU can deliver: keep within half a second of play
+      target = Math.min(target, simT + speed * 0.5);
       const enc = device.createCommandEncoder();
       run.encode(enc, target);
       const view = camera.update(dtReal);
       const proj = perspective(0.75, renderer.aspect, view.distance * 0.02, view.distance * 30);
       const viewProj = multiply(proj, view.matrix);
-      overlay.draw(viewProj, track, target, gauges, view.distance);
+      overlay.draw(viewProj, track, simT, gauges, view.distance);
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
         surgeReference: 0, exposure: 1, time: target, showMax: false,
@@ -175,10 +183,15 @@ async function main() {
       if (++frame % 8 === 0 && !adapting) {
         adapting = true;
         run.adapt(target).then((c) => {
-          hud.time(run.epoch0 + c.bay.t, run.duration > 0 ? c.bay.t / run.duration : 0, STORMS[id].name);
+          simT = Math.min(c.bay.t, c.shelf.t);
+          hud.time(run.epoch0 + simT, run.duration > 0 ? simT / run.duration : 0, STORMS[id].name);
+        }).catch((e) => {
+          playing = false;
+          hud.error(`The simulation stopped: ${e instanceof Error ? e.message : e}`);
+          console.error(e);
         }).finally(() => { adapting = false; });
       }
-      (window as unknown as { simHours: number }).simHours = target / 3600;
+      (window as unknown as { simHours: number }).simHours = simT / 3600;
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);

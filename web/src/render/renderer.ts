@@ -51,6 +51,10 @@ export class Renderer {
     this.format = navigator.gpu.getPreferredCanvasFormat();
     this.context.configure({ device, format: this.format, alphaMode: 'opaque' });
     const module = device.createShaderModule({ code: SURFACE_WGSL });
+    module.getCompilationInfo().then((info) => {
+      for (const m of info.messages) if (m.type === 'error') console.error(`surface.wgsl ${m.lineNum}:${m.linePos} ${m.message}`);
+    });
+    device.pushErrorScope('validation');
     const common = {
       layout: 'auto' as const,
       vertex: { module, entryPoint: 'vs' },
@@ -76,6 +80,7 @@ export class Renderer {
       },
       depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' },
     });
+    device.popErrorScope().then((e) => { if (e) console.error(`render pipelines: ${e.message}`); });
   }
 
   clearGrids() {
