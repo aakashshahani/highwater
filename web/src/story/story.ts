@@ -130,7 +130,8 @@ export function chapters(data: StoryData, milton: StoryData, at: (lat: number, l
         <p class="fine">Here the model empties the bay at the right hour but not as far as it really emptied. Its wind is built from the
           Hurricane Center's track and wind radii, and near Tampa Bay in Milton that wind ran 15-40% below
           what buoys measured. Driven instead by NOAA's analysed HRRR winds, the same model's lowest levels
-          in the bay are within 0.11 m on average.</p>`,
+          in the bay are within 0.11 m on average.</p>
+        <p><a href="?whatif=milton-2024&north=50">What if Milton had tracked 50 km further north?</a></p>`,
     },
   ];
 }
