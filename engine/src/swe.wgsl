@@ -22,7 +22,7 @@ struct Params {
   dx: f32, dy: f32, cfl: f32, dt_max: f32,
   bc_west: u32, bc_east: u32, bc_south: u32, bc_north: u32,
   t_end: f32, wind: u32, pressure: u32, coriolis: u32,
-  stage: u32, wet_depth: f32, _pad1: u32, _pad2: u32,
+  stage: u32, wet_depth: f32, nested: u32, _pad2: u32,  // nested 1: "eta" edges get two ghost layers of eta, u, v
 };
 
 // Simulation clock. Times are seconds since the run's start; t is carried as a
@@ -47,7 +47,11 @@ fn finite(x: f32) -> bool { return (bitcast<u32>(x) & 0x7f800000u) != 0x7f800000
 @group(0) @binding(5) var<storage, read> F: array<vec4f>;          // pressure, tau_x, tau_y, -
 @group(0) @binding(6) var<storage, read_write> FX: array<vec4f>;   // x faces: mass, mom - hydrostatic(left), mom - hydrostatic(right), tangential
 @group(0) @binding(7) var<storage, read_write> FY: array<vec4f>;   // y faces
-@group(0) @binding(8) var<storage, read> BND: array<f32>;          // prescribed eta: west[ny], east[ny], south[nx], north[nx]
+// Prescribed edge state, in blocks of n_edge = 2(nx+ny) values ordered west[ny], east[ny],
+// south[nx], north[nx]. Plain "eta" edges: one block of eta, used for both ghost layers.
+// Nested edges: six blocks, (field f, ghost layer l) at block 2f + l, f = eta, u, v and
+// l = 0 for the ghost next to the edge, 1 for the one beyond it.
+@group(0) @binding(8) var<storage, read> BND: array<f32>;
 @group(0) @binding(9) var<storage, read_write> STATS: array<vec4f>; // max eta, time of max, first wet time, max speed
 
 // ------------------------------------------------------------------ cells and ghosts
@@ -78,7 +82,8 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
   var flip_u = false;
   var flip_v = false;
   var eta_bc = false;
-  var eta_value = 0.0;
+  var edge = 0u;
+  var layer = 0u;
   if (i < 0 || i >= nx) {
     let west = i < 0;
     let kind = select(P.bc_east, P.bc_west, west);
@@ -91,7 +96,8 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
       ii = select(nx - 1, 0, west);
       if (kind == ETA) {
         eta_bc = true;
-        eta_value = BND[select(u32(P.ny) + u32(j), u32(j), west)];
+        edge = select(u32(P.ny) + u32(j), u32(j), west);
+        layer = select(u32(i - nx), u32(-1 - i), west);
       }
     }
   }
@@ -107,7 +113,8 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
       jj = select(ny - 1, 0, south);
       if (kind == ETA) {
         eta_bc = true;
-        eta_value = BND[2u * P.ny + select(P.nx + u32(i), u32(i), south)];
+        edge = 2u * P.ny + select(P.nx + u32(i), u32(i), south);
+        layer = select(u32(j - ny), u32(-1 - j), south);
       }
     }
   }
@@ -115,8 +122,19 @@ fn cell(stage: bool, i: i32, j: i32) -> Cell {
   if (flip_u) { c.u = -c.u; }
   if (flip_v) { c.v = -c.v; }
   if (eta_bc) {
-    c.eta = max(eta_value, c.z);
-    c.h = c.eta - c.z;
+    let n_edge = 2u * (P.nx + P.ny);
+    if (P.nested == 1u) {
+      // a nested grid's ghosts are the parent's water, two cells deep, current included,
+      // so the scheme stays second order at the edge and waves pass in undamped
+      c.eta = max(BND[layer * n_edge + edge], c.z);
+      c.h = c.eta - c.z;
+      let wet = c.h > H_DRY;
+      c.u = select(0.0, BND[(2u + layer) * n_edge + edge], wet);
+      c.v = select(0.0, BND[(4u + layer) * n_edge + edge], wet);
+    } else {
+      c.eta = max(BND[edge], c.z);
+      c.h = c.eta - c.z;
+    }
   }
   return c;
 }

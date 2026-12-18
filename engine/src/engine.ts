@@ -21,6 +21,7 @@ export interface GridSpec {
   cfl?: number;
   dtMax?: number;
   wetDepth?: number;             // depth that counts as "flooded" for arrival time
+  nested?: boolean;              // edges set by a parent grid: two ghost layers of eta, u, v
 }
 
 export interface StaticForcing {
@@ -85,7 +86,8 @@ export class Simulation {
     const bc = { west: 'wall', east: 'wall', south: 'wall', north: 'wall', ...spec.bc } as Record<string, Edge>;
     this.spec = {
       nx: spec.nx, ny: spec.ny, dx: spec.dx, dy: spec.dy, order: spec.order ?? 2,
-      cfl: spec.cfl ?? 0.45, dtMax: spec.dtMax ?? Infinity, wetDepth: spec.wetDepth ?? 0.05, bc,
+      cfl: spec.cfl ?? 0.45, dtMax: spec.dtMax ?? Infinity, wetDepth: spec.wetDepth ?? 0.05,
+      nested: spec.nested ?? false, bc,
     };
     const n = spec.nx * spec.ny;
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
@@ -99,7 +101,7 @@ export class Simulation {
     this.F = buf(n * 16);
     this.FX = buf((spec.nx + 1) * spec.ny * 16);
     this.FY = buf(spec.nx * (spec.ny + 1) * 16);
-    this.BND = buf((2 * spec.ny + 2 * spec.nx) * 4);
+    this.BND = buf(6 * (2 * spec.ny + 2 * spec.nx) * 4);  // up to eta, u, v x two ghost layers
     this.STATS = buf(n * 16);
 
     const s = new Float32Array(n * 4);
@@ -212,7 +214,7 @@ export class Simulation {
       f[4] = sp.dx; f[5] = sp.dy; f[6] = sp.cfl; f[7] = Math.min(sp.dtMax, 3.0e38);
       u[8] = EDGE_CODE[sp.bc.west]; u[9] = EDGE_CODE[sp.bc.east]; u[10] = EDGE_CODE[sp.bc.south]; u[11] = EDGE_CODE[sp.bc.north];
       f[12] = this.tEnd; u[13] = this.flags.wind; u[14] = this.flags.pressure; u[15] = this.flags.coriolis;
-      u[16] = stage; f[17] = sp.wetDepth;
+      u[16] = stage; f[17] = sp.wetDepth; u[18] = sp.nested ? 1 : 0;
       this.device.queue.writeBuffer(stage ? this.paramsStage : this.params, 0, b);
     }
   }

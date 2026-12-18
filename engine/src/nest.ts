@@ -15,6 +15,7 @@ export class Nest {
   private pipes: Record<string, GPUComputePipeline> = {};
   private groups: Record<string, GPUBindGroup> = {};
   private nPoints = 0;
+  private nEdge = 0;
   private slotTimes: [number, number] = [0, 0];
   private slot = 0;
 
@@ -25,7 +26,8 @@ export class Nest {
     this.uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
-  /** Link a child grid to its parent. The child's edges must all be of kind "eta". */
+  /** Link a child grid to its parent. The child's edges must all be of kind "eta", and the
+   * child must be created with nested: true (two ghost layers of the parent's water). */
   static async link(device: GPUDevice, parent: Simulation, pg: GridGeometry, child: Simulation, cg: GridGeometry) {
     const n = new Nest(device, parent, child);
     await n.build(pg, cg);
@@ -34,15 +36,19 @@ export class Nest {
   }
 
   private async build(pg: GridGeometry, cg: GridGeometry) {
-    // the child's ghost-cell centres, in BND order: west[ny], east[ny], south[nx], north[nx]
+    // the child's ghost-cell centres, two layers deep (layer 0 next to the edge), each in
+    // BND order: west[ny], east[ny], south[nx], north[nx]
     const pts: [number, number][] = [];
     const cx = (i: number) => cg.x0 + (i + 0.5) * cg.dx;
     const cy = (j: number) => cg.y0 + (j + 0.5) * cg.dx;
-    for (let j = 0; j < cg.ny; j++) pts.push([cx(-1), cy(j)]);
-    for (let j = 0; j < cg.ny; j++) pts.push([cx(cg.nx), cy(j)]);
-    for (let i = 0; i < cg.nx; i++) pts.push([cx(i), cy(-1)]);
-    for (let i = 0; i < cg.nx; i++) pts.push([cx(i), cy(cg.ny)]);
+    for (const l of [0, 1]) {
+      for (let j = 0; j < cg.ny; j++) pts.push([cx(-1 - l), cy(j)]);
+      for (let j = 0; j < cg.ny; j++) pts.push([cx(cg.nx + l), cy(j)]);
+      for (let i = 0; i < cg.nx; i++) pts.push([cx(i), cy(-1 - l)]);
+      for (let i = 0; i < cg.nx; i++) pts.push([cx(i), cy(cg.ny + l)]);
+    }
     this.nPoints = pts.length;
+    this.nEdge = pts.length / 2;
 
     const idx = new Uint32Array(pts.length * 4);
     const wts = new Float32Array(pts.length * 4);
@@ -65,7 +71,7 @@ export class Nest {
     };
     const ptsBuf = storage(idx);
     const wtsBuf = storage(wts);
-    const series = storage(2 * this.nPoints * 4);
+    const series = storage(2 * 3 * this.nPoints * 4);  // two time slots of eta, u, v
 
     const module = this.device.createShaderModule({ code: NEST_WGSL });
     const info = await module.getCompilationInfo();
@@ -91,7 +97,7 @@ export class Nest {
     const b = new ArrayBuffer(32);
     const u = new Uint32Array(b);
     const f = new Float32Array(b);
-    u[0] = this.nPoints; u[1] = this.slot;
+    u[0] = this.nPoints; u[1] = this.slot; u[2] = this.nEdge;
     f[4] = this.slotTimes[0]; f[5] = this.slotTimes[1];
     this.device.queue.writeBuffer(this.uniform, 0, b);
   }

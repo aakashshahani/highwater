@@ -37,8 +37,9 @@ named. Open items are listed as open, never left out.
 
 ## Nesting
 
-- [ ] Lake at rest across a nested boundary stays still
-- [ ] A wave crossing into the child matches the parent's own solution
+- [x] Still water stays still across a nested edge (child 3x finer) (`engine/test/nest.test.ts`)
+- [x] A wave crossing into the child matches the parent: at equal resolution the difference falls 5.1% -> 1.3% -> 0.36% of the wave as edge sampling goes 30 -> 10 -> 5 s; a 3x finer child stays within 10% (the rest is the finer grid resolving more)
+- [x] Found by that test: with one ghost layer the scheme fell to first order at the edge (15% error); nested edges now get two ghost layers of the parent's level and current
 - [ ] Volume budget across the nested edge
 
 ## Validation

@@ -46,12 +46,12 @@ class Run {
     const info = STORMS[id];
     r.epoch0 = Date.parse(info.start) / 1000;
     r.duration = Date.parse(info.end) / 1000 - r.epoch0;
-    const make = (g: Grid, bc: Record<string, 'eta' | 'wall'>) => Simulation.create(device, {
+    const make = (g: Grid, bc: Record<string, 'eta' | 'wall'>, nested = false) => Simulation.create(device, {
       nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z: g.z, manning: MANNING,
-      coriolis: g.lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180)), bc,
+      coriolis: g.lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180)), bc, nested,
     });
     r.shelf = await make(shelf, { west: 'eta', east: 'eta', south: 'eta', north: 'wall' });
-    r.bay = await make(bay, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' });
+    r.bay = await make(bay, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, true);
     r.shelf.setState(shelf.z.map((z) => Math.max(0, z)));
     r.bay.setState(bay.z.map((z) => Math.max(0, z)));
     r.stormShelf = await StormForcing.attach(device, r.shelf, storm, shelf.lat, shelf.lon, { epoch0: r.epoch0, ramp: RAMP_S });

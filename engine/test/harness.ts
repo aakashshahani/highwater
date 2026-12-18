@@ -11,6 +11,7 @@ declare global {
     stormFields: (input: StormInput) => Promise<string[]>;
     runHindcast: (input: HindcastInput) => Promise<HindcastOutput>;
     runNested: (input: NestedInput) => Promise<NestedOutput>;
+    nestTest: (input: NestTestInput) => Promise<NestTestOutput>;
   }
 }
 
@@ -23,11 +24,14 @@ export interface StormInput { asset: StormAsset; epoch0: number; nx: number; ny:
 export interface HindcastInput {
   nx: number; ny: number; dx: number; z: string; lat: string; lon: string; manning: number;
   bc: Record<string, Edge>; asset: StormAsset; epoch0: number; tEnd: number; every: number; probes: number[]; ramp: number;
+  closed?: boolean;  // all edges walls, no inverse-barometer edges: total water volume must not change
 }
-export interface HindcastOutput { times: number[]; probes: number[][]; etaMax: string; tMax: string; steps: number; ms: number }
+export interface HindcastOutput { times: number[]; probes: number[][]; etaMax: string; tMax: string; steps: number; ms: number; volume: number[] }
 export interface GridInput { nx: number; ny: number; dx: number; x0: number; y0: number; z: string; lat: string; lon: string; manning: number; probes: number[] }
 export interface NestedInput { parent: GridInput; child: GridInput; asset: StormAsset; epoch0: number; tEnd: number; every: number; chunk: number; ramp: number }
 export interface NestedOutput { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; childTMax: string; steps: [number, number]; ms: number }
+export interface NestTestInput { ratio: number; hump: number; tEnd: number; chunk: number; velocity?: boolean }
+export interface NestTestOutput { parentEta: string; childEta: string; childHu: string; pnx: number; cnx: number; cny: number; ci0: number; cj0: number }
 export interface FixtureOutput { eta: string; hu: string; hv: string; t: number; steps: number; ms: number }
 
 const f32 = (s: string) => new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
@@ -90,11 +94,17 @@ window.runHindcast = async (input) => {
   const z = f32(input.z);
   const lat = f32(input.lat);
   const coriolis = lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180));
+  const bc = input.closed ? { west: 'wall', east: 'wall', south: 'wall', north: 'wall' } as Record<string, Edge> : input.bc;
   const sim = await Simulation.create(device, {
-    nx: input.nx, ny: input.ny, dx: input.dx, dy: input.dx, z, manning: input.manning, coriolis, bc: input.bc,
+    nx: input.nx, ny: input.ny, dx: input.dx, dy: input.dx, z, manning: input.manning, coriolis, bc,
   });
-  const storm = await StormForcing.attach(device, sim, input.asset, lat, f32(input.lon), { epoch0: input.epoch0, ramp: input.ramp });
+  const storm = await StormForcing.attach(device, sim, input.asset, lat, f32(input.lon),
+    { epoch0: input.epoch0, ramp: input.ramp, openBoundary: !input.closed });
+  // total water volume in float64, per output time (m^3 per m^2 of cell: sum of depths)
+  const volume: number[] = [];
+  const vol = (eta: Float32Array) => { let v = 0; for (let k = 0; k < n; k++) v += Math.max(eta[k] - z[k], 0); return v; };
   sim.setState(z.map((zz) => Math.max(0, zz)));
+  volume.push(vol(z.map((zz) => Math.max(0, zz))));
   const times: number[] = [];
   const probes: number[][] = input.probes.map(() => []);
   const t0 = performance.now();
@@ -104,6 +114,7 @@ window.runHindcast = async (input) => {
     steps = c.steps;
     const state = await sim.readState();
     times.push(c.t);
+    volume.push(vol(state.eta));
     input.probes.forEach((k, i) => probes[i].push(state.eta[k]));
   }
   const stats = await sim.readStats();
@@ -113,21 +124,21 @@ window.runHindcast = async (input) => {
   const ms = performance.now() - t0;
   storm.destroy();
   sim.destroy();
-  return { times, probes, etaMax: b64(etaMax), tMax: b64(tMax), steps, ms };
+  return { times, probes, etaMax: b64(etaMax), tMax: b64(tMax), steps, ms, volume };
 };
 
 // A shelf grid driving a nested bay grid, both forced by the storm, in lockstep chunks.
 window.runNested = async (input) => {
-  const make = async (g: GridInput, bc: Record<string, Edge>) => {
+  const make = async (g: GridInput, bc: Record<string, Edge>, nested = false) => {
     const z = f32(g.z);
     const lat = f32(g.lat);
     const coriolis = lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180));
-    const sim = await Simulation.create(device, { nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z, manning: g.manning, coriolis, bc });
+    const sim = await Simulation.create(device, { nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z, manning: g.manning, coriolis, bc, nested });
     sim.setState(z.map((zz) => Math.max(0, zz)));
     return { sim, z, lat, lon: f32(g.lon) };
   };
   const P = await make(input.parent, { west: 'eta', east: 'eta', south: 'eta', north: 'wall' });
-  const C = await make(input.child, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' });
+  const C = await make(input.child, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, true);
   const ps = await StormForcing.attach(device, P.sim, input.asset, P.lat, P.lon, { epoch0: input.epoch0, ramp: input.ramp });
   const cs = await StormForcing.attach(device, C.sim, input.asset, C.lat, C.lon,
     { epoch0: input.epoch0, ramp: input.ramp, openBoundary: false });
@@ -162,6 +173,44 @@ window.runNested = async (input) => {
   const ms = performance.now() - t0;
   for (const x of [ps, cs, nest, P.sim, C.sim]) x.destroy();
   return { times, parent: parentSeries, child: childSeries, childEtaMax: b64(etaMax), childTMax: b64(tMax), steps, ms };
+};
+
+// Nesting on synthetic grids: a flat 10 m deep basin of 120 x 80 parent cells (100 m),
+// walls all round, with an optional hump of water near the west wall; the child covers
+// parent cells [40, 100) x [20, 60) at `ratio` times finer spacing.
+window.nestTest = async (input) => {
+  const pnx = 120, pny = 80, pdx = 100;
+  const ci0 = 40, cj0 = 20, cw = 60, ch = 40;
+  const r = input.ratio;
+  const cnx = cw * r, cny = ch * r, cdx = pdx / r;
+  const pz = new Float32Array(pnx * pny).fill(-10);
+  const cz = new Float32Array(cnx * cny).fill(-10);
+  const peta = new Float32Array(pnx * pny);
+  for (let j = 0; j < pny; j++) for (let i = 0; i < pnx; i++) {
+    const d2 = ((i - 15) ** 2 + (j - 40) ** 2) / 36;
+    peta[j * pnx + i] = input.hump * Math.exp(-d2);
+  }
+  const parent = await Simulation.create(device, { nx: pnx, ny: pny, dx: pdx, dy: pdx, z: pz });
+  const child = await Simulation.create(device, { nx: cnx, ny: cny, dx: cdx, dy: cdx, z: cz,
+    bc: { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, nested: true });
+  parent.setState(peta);
+  const ceta = new Float32Array(cnx * cny);
+  for (let j = 0; j < cny; j++) for (let i = 0; i < cnx; i++) {
+    ceta[j * cnx + i] = peta[(cj0 + Math.floor(j / r)) * pnx + ci0 + Math.floor(i / r)];
+  }
+  child.setState(ceta);
+  const nest = await Nest.link(device, parent, { x0: 0, y0: 0, dx: pdx, nx: pnx, ny: pny },
+    child, { x0: ci0 * pdx, y0: cj0 * pdx, dx: cdx, nx: cnx, ny: cny });
+  nest.prime(0);
+  for (let t = input.chunk; t <= input.tEnd + 1e-6; t += input.chunk) {
+    await parent.runUntil(t, 'auto');
+    nest.sample(t);
+    await child.runUntil(t, 'auto');
+  }
+  const p = await parent.readState();
+  const c = await child.readState();
+  for (const x of [nest, parent, child]) x.destroy();
+  return { parentEta: b64(p.eta), childEta: b64(c.eta), childHu: b64(c.hu), pnx, cnx, cny, ci0, cj0 };
 };
 
 window.harnessReady = true;
