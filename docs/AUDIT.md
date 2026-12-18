@@ -71,5 +71,5 @@ named. Open items are listed as open, never left out.
 
 - [x] WGSL derivative calls in uniform control flow (pipeline failed silently before)
 - [ ] Every number on screen traced to a model output or a cited source
-- [x] The site replays the validated model: a full Helene replay in the real app (live playback, step caps, rendering) gives the committed hindcast's highest water in all 294,336 bay cells to 0.23 mm, none over 1 mm, no health flags (`web/scripts/parity.mjs`, `validate/out/parity_helene-2024.json`)
+- [x] The site replays the validated model: a full Helene replay in the real app (live playback, step caps, rendering) gives the committed hindcast's highest water in all 294,336 bay cells to 0.12 mm, none over 1 mm, no health flags (nest samples land on the same 120 s marks as the hindcast) (`web/scripts/parity.mjs`, `validate/out/parity_helene-2024.json`)
 - [x] Night lights (NASA Black Marble 2016) are display only: not read by the model, not part of a run's fingerprint, labelled on screen as a picture of the flood and not of outages; their alignment with the coast is checked (`data/checks.py`)
