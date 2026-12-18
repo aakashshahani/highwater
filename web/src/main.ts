@@ -254,7 +254,7 @@ async function main() {
       const dtReal = Math.min((now - last) / 1000, 0.1);
       last = now;
       if (story) {
-        const f = story.frame();
+        const f = story.frame(renderer.aspect);
         camera.flyTo(f.camera);
         target = Math.min(run.duration, Math.max(target, f.hour * 3600));
         if (now - lastShow > 250) {

@@ -69,7 +69,10 @@
     .computing.on { opacity: 1; }
     @media (max-width: 640px) {
       .chapter { padding: 0 12px; }
-      .card { top: auto; bottom: 0; max-width: none; margin-top: 62vh; font-size: 14px; padding: 16px 18px; }
+      .card { top: 50vh; max-width: none; max-height: calc(50vh - 84px); overflow-y: auto; font-size: 14px; padding: 16px 18px; }
+      .chapter.end { padding-top: 60vh; min-height: 160vh; }
+      .chapter:first-child { padding-top: 52vh; }
+      body.story-mode .note .lights { display: none; }
       .card h2 { font-size: 24px; }
       .computing { top: 64px; right: 16px; }
     }

@@ -109,7 +109,9 @@ export function helene(data: StoryData, at: (lat: number, lon: number) => [numbe
         <h2>The bay</h2>
         <p>The surge enters Tampa Bay and is funnelled toward its upper end. Where the water reaches
           ground that is normally dry, the city lights go out.</p>
-        ${table(data.gauges, now)}`,
+        ${table(data.gauges, now)}
+        <p class="fine">City lights: NASA Black Marble 2016. Going dark shows where the model puts water on
+          the ground, not where power failed.</p>`,
     },
   ];
 }
@@ -145,12 +147,21 @@ export class Story {
     return { k, u };
   }
 
-  /** The camera and the model hour this scroll position asks for. */
-  frame(): { camera: CameraState; hour: number } {
+  /** The camera and the model hour this scroll position asks for. On a tall, narrow screen
+   * the camera pulls back to keep the width in view and the subject sits in the upper half
+   * (the card covers the lower). */
+  frame(aspect: number): { camera: CameraState; hour: number } {
     const { k, u } = this.where();
     const c = this.chapters[k];
     this.asked = Math.max(this.asked, lerp(c.hours[0], c.hours[1], u));
-    return { camera: c.camera(u), hour: this.asked };
+    const cam = c.camera(u);
+    if (aspect < 0.9) {
+      cam.distance *= Math.min(2.2, 0.8 / aspect);
+      // shift the look-at point toward the viewer so the subject rises on screen
+      cam.x -= Math.sin(cam.yaw) * 0.22 * cam.distance * Math.sin(cam.pitch);
+      cam.y -= Math.cos(cam.yaw) * 0.22 * cam.distance * Math.sin(cam.pitch);
+    }
+    return { camera: cam, hour: this.asked };
   }
 
   /** Refresh the cards' live numbers, and say when the model is behind the scroll. */
