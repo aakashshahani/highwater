@@ -184,7 +184,8 @@ export class Simulation {
     this.device.queue.writeBuffer(this.BND, 0, values);
   }
 
-  setState(eta: Float32Array, hu?: Float32Array, hv?: Float32Array, t = 0) {
+  /** tComp: the clock's running compensation (Kahan), to resume a saved run exactly. */
+  setState(eta: Float32Array, hu?: Float32Array, hv?: Float32Array, t = 0, tComp = 0) {
     if (eta.length !== this.nx * this.ny || (hu && hu.length !== eta.length) || (hv && hv.length !== eta.length)) {
       throw new Error(`state arrays must hold ${this.nx * this.ny} cells`);
     }
@@ -197,7 +198,7 @@ export class Simulation {
     }
     this.device.queue.writeBuffer(this.U0, 0, u);
     const c = new ArrayBuffer(CONTROL_BYTES);
-    new Float32Array(c).set([t, 0, 0, t]);
+    new Float32Array(c).set([t, tComp, 0, t]);
     new Uint32Array(c).set([0, 0, 0, 0xffffffff], 4);  // speed, steps, bad count, first bad cell (+1); min starts high
     this.device.queue.writeBuffer(this.ctl, 0, c);
     this.resetStats();
@@ -318,7 +319,7 @@ export class Simulation {
     const raw = await this.read(this.ctl, CONTROL_BYTES);
     const f = new Float32Array(raw);
     const u = new Uint32Array(raw);
-    return { t: f[0], dt: f[2], steps: u[5], bad: u[6], firstBad: u[7] === 0xffffffff ? -1 : u[7] - 1 };
+    return { t: f[0], tComp: f[1], dt: f[2], steps: u[5], bad: u[6], firstBad: u[7] === 0xffffffff ? -1 : u[7] - 1 };
   }
 
   /** Throws if the GPU found any impossible state: a non-finite value, water below the
