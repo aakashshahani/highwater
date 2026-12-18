@@ -319,7 +319,11 @@ export class Simulation {
     const raw = await this.read(this.ctl, CONTROL_BYTES);
     const f = new Float32Array(raw);
     const u = new Uint32Array(raw);
-    return { t: f[0], tComp: f[1], dt: f[2], steps: u[5], bad: u[6], firstBad: u[7] === 0xffffffff ? -1 : u[7] - 1 };
+    // the step it would take next if nothing held it (dt reads 0 while a grid waits at a limit):
+    // CFL over the fastest wave the last statistics pass measured (per metre), capped by dtMax
+    const speed = f[4];
+    const freeDt = speed > 0 ? Math.min(this.spec.dtMax, this.spec.cfl / speed) : 0;
+    return { t: f[0], tComp: f[1], dt: f[2], freeDt, steps: u[5], bad: u[6], firstBad: u[7] === 0xffffffff ? -1 : u[7] - 1 };
   }
 
   /** Throws if the GPU found any impossible state: a non-finite value, water below the
