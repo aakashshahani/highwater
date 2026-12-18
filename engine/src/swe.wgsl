@@ -575,10 +575,14 @@ fn stats_cell(id: vec3u) -> f32 {
   if (!finite(q.x) || !finite(q.y) || !finite(q.z) || q.x < z - 1e-3 || (h > 0.1 && speed > RUNAWAY)) {
     flag_bad(k);
   }
-  if (q.x > s.x) { s.x = q.x; s.y = ctl.t; }
-  if (h > P.wet_depth && s.z < 0.0) { s.z = ctl.t; }
-  s.w = max(s.w, sqrt(vel(h, q.y) * vel(h, q.y) + vel(h, q.z) * vel(h, q.z)));
-  STATS[k] = s;
+  // only after a real step: a held grid (dt = 0, waiting at a limit) would otherwise record
+  // its starting state, which a run that never waits does not (found by web/scripts/parity.mjs)
+  if (ctl.dt > 0.0) {
+    if (q.x > s.x) { s.x = q.x; s.y = ctl.t; }
+    if (h > P.wet_depth && s.z < 0.0) { s.z = ctl.t; }
+    s.w = max(s.w, sqrt(vel(h, q.y) * vel(h, q.y) + vel(h, q.z) * vel(h, q.z)));
+    STATS[k] = s;
+  }
   let c = sqrt(G * h);
   return max((abs(vel(h, q.y)) + c) / P.dx, (abs(vel(h, q.z)) + c) / P.dy);
 }
