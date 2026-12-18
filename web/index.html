@@ -48,6 +48,8 @@
     #story { display: none; }
     body.story-mode #story { display: block; position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
     body.story-mode .controls { display: none; }
+    body.story-mode #hud::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 104px; pointer-events: none;
+      background: linear-gradient(to bottom, rgba(3, 5, 10, 0.94) 45%, rgba(3, 5, 10, 0)); }
     .chapter { min-height: 240vh; padding: 0 24px; }
     .chapter.end { min-height: 110vh; }
     .card { position: sticky; top: 18vh; max-width: 400px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;

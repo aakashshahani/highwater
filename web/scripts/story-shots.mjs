@@ -12,7 +12,7 @@ const out = join(root, '..', 'validate', 'out', 'shots');
 mkdirSync(out, { recursive: true });
 const [vw, vh] = (process.env.VIEWPORT ?? '1440x900').split('x').map(Number);
 // [chapter index, fraction through it]
-const stops = [[0, 0.15], [0, 0.85], [1, 0.5], [2, 0.5], [3, 0.3], [3, 0.9], [4, 0.2]];
+const stops = [[0, 0.15], [1, 0.5], [2, 0.5], [3, 0.6], [4, 0.15], [4, 0.6], [4, 0.95], [5, 0.3]];
 const server = await createServer({ root, logLevel: 'error', server: { port: 0 } });
 await server.listen();
 const port = server.httpServer.address().port;
@@ -34,9 +34,9 @@ for (const [k, u] of stops) {
     return k;
   }, k, u);
   // let the model reach what the scroll asks for, then let the camera settle
-  await page.waitForFunction(() => !document.querySelector('.computing.on'), { timeout: 900_000, polling: 500 });
+  await page.waitForFunction(() => !document.querySelector('.computing')?.textContent, { timeout: 900_000, polling: 500 });
   await new Promise((r) => setTimeout(r, 2500));
-  await page.waitForFunction(() => !document.querySelector('.computing.on'), { timeout: 900_000, polling: 500 });
+  await page.waitForFunction(() => !document.querySelector('.computing')?.textContent, { timeout: 900_000, polling: 500 });
   const h = await page.evaluate(() => window.simHours);
   const file = join(out, `story${process.env.VIEWPORT ? `_${vw}` : ''}_${k}_${Math.round(u * 100)}.png`);
   await page.screenshot({ path: file });
