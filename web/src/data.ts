@@ -48,13 +48,14 @@ export async function loadGrid(name: string): Promise<Grid> {
 export interface Checkpoint {
   storm: string;
   t: number;                 // seconds since the storm window's start
-  shelf: { eta: Float32Array; hu: Float32Array; hv: Float32Array; stats: Float32Array };
-  bay: { eta: Float32Array; hu: Float32Array; hv: Float32Array; stats: Float32Array };
+  shelf: { eta: Float32Array; hu: Float32Array; hv: Float32Array; stats: Float32Array; tComp: number };
+  bay: { eta: Float32Array; hu: Float32Array; hv: Float32Array; stats: Float32Array; tComp: number };
 }
 
 export async function loadCheckpoint(storm: string, hour: number, shelf: Grid, bay: Grid): Promise<Checkpoint> {
   const name = `checkpoints/${storm}_h${hour}`;
-  const meta = await loadJSON<{ storm: string; t: number; shelf: { nx: number; ny: number }; bay: { nx: number; ny: number }; layout: string[] }>(`${name}.json`);
+  const meta = await loadJSON<{ storm: string; t: number; shelf: { nx: number; ny: number; tComp: number }; bay: { nx: number; ny: number; tComp: number }; layout: string[] }>(`${name}.json`);
+  for (const g of [meta.shelf, meta.bay]) if (!Number.isFinite(g.tComp)) throw new Error(`${name}: no clock compensation saved; remake it`);
   if (meta.storm !== storm || meta.t !== hour * 3600) throw new Error(`${name}: holds ${meta.storm} at ${meta.t} s`);
   for (const [g, m] of [[shelf, meta.shelf], [bay, meta.bay]] as const) {
     if (g.nx !== m.nx || g.ny !== m.ny) throw new Error(`${name}: made for a ${m.nx}x${m.ny} ${g.name} grid, not ${g.nx}x${g.ny}`);
@@ -66,6 +67,6 @@ export async function loadCheckpoint(storm: string, hour: number, shelf: Grid, b
   if (all.length !== 7 * (ns + nb)) throw new Error(`${name}.bin: ${all.length} values, expected ${7 * (ns + nb)}`);
   let at = 0;
   const take = (n: number) => all.subarray(at, (at += n));
-  const grid = (n: number) => ({ eta: take(n), hu: take(n), hv: take(n), stats: take(4 * n) });
-  return { storm, t: meta.t, shelf: grid(ns), bay: grid(nb) };
+  const grid = (n: number, tComp: number) => ({ eta: take(n), hu: take(n), hv: take(n), stats: take(4 * n), tComp });
+  return { storm, t: meta.t, shelf: grid(ns, meta.shelf.tComp), bay: grid(nb, meta.bay.tComp) };
 }

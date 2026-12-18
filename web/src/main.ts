@@ -77,7 +77,7 @@ class Run {
       // resume where the saved run was; the nest's samples fall on the same marks after it
       if (from.storm !== id || from.t % NEST_LEAD_S !== 0) throw new Error(`checkpoint for ${from.storm} at ${from.t} s cannot start ${id}`);
       for (const [sim, s] of [[r.shelf, from.shelf], [r.bay, from.bay]] as const) {
-        sim.setState(s.eta, s.hu, s.hv, from.t);
+        sim.setState(s.eta, s.hu, s.hv, from.t, s.tComp);
         sim.setStats(s.stats);
       }
     } else {

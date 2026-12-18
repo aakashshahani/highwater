@@ -43,7 +43,7 @@ const got = await page.evaluate(async () => {
   const { run } = window.__hw;
   const grab = async (sim) => {
     const [s, st, c] = await Promise.all([sim.readState(), sim.readStats(), sim.readControl()]);
-    return { eta: Array.from(s.eta), hu: Array.from(s.hu), hv: Array.from(s.hv), stats: Array.from(st), t: c.t, bad: c.bad };
+    return { eta: Array.from(s.eta), hu: Array.from(s.hu), hv: Array.from(s.hv), stats: Array.from(st), t: c.t, tComp: c.tComp, bad: c.bad };
   };
   return { shelf: await grab(run.shelf), bay: await grab(run.bay), nx: [window.__hw.shelf.nx, window.__hw.bay.nx], ny: [window.__hw.shelf.ny, window.__hw.bay.ny] };
 });
@@ -60,7 +60,7 @@ mkdirSync(out, { recursive: true });
 const name = `${storm}_h${hour}`;
 writeFileSync(join(out, `${name}.bin`), blob);
 writeFileSync(join(out, `${name}.json`), JSON.stringify({
-  storm, hour, t, shelf: { nx: got.nx[0], ny: got.ny[0] }, bay: { nx: got.nx[1], ny: got.ny[1] },
+  storm, hour, t, shelf: { nx: got.nx[0], ny: got.ny[0], tComp: got.shelf.tComp }, bay: { nx: got.nx[1], ny: got.ny[1], tComp: got.bay.tComp },
   layout: ['shelf eta', 'shelf hu', 'shelf hv', 'shelf stats x4', 'bay eta', 'bay hu', 'bay hv', 'bay stats x4'],
   commit: git('rev-parse --short HEAD'), dirty, sha256: createHash('sha256').update(blob).digest('hex').slice(0, 16),
   made: new Date().toISOString(),
