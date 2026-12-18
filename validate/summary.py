@@ -9,11 +9,15 @@ Helene is in-sample (the drag ceiling was chosen on it); the others are held out
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from validate.scoring import epoch, score  # noqa: E402
+
 OUT = ROOT / "validate" / "out"
 STORMS = {"helene-2024": "in-sample", "milton-2024": "held out", "ian-2022": "held out", "idalia-2023": "held out"}
 START = {"helene-2024": "2024-09-25T00:00", "milton-2024": "2024-10-07T12:00",
@@ -22,14 +26,10 @@ EXCLUDE = {"8725520": "gauge up the Caloosahatchee River; the 2.5 km shelf grid 
 TAMPA_BAY = {"8726384", "8726520", "8726607", "8726674", "8726724"}
 
 
-def epoch(s):
-    return np.datetime64(s.rstrip("Z")).astype("datetime64[s]").astype(float)
-
-
-def score(storm: str):
+def score_storm(storm: str):
     run = json.loads((OUT / f"hindcast_gpu_{storm}_bay.json").read_text())
     gauges = {g["id"]: g for g in json.loads((ROOT / "data/out/gauges" / f"{storm}.json").read_text())["stations"]}
-    t0 = epoch(START[storm])
+    t0 = epoch(START[storm] + ":00Z")
     times = np.array(run["times"])
     rows = []
     for i, r in enumerate(run["gauges"]):
@@ -37,20 +37,15 @@ def score(storm: str):
         if gid < "8724580" or gid in EXCLUDE:  # Gulf coast only: Key West round to Pensacola
             continue
         g = gauges[gid]
-        pred = dict(g["predicted"])
-        obs = np.array([(epoch(t) - t0, v - pred[t]) for t, v in g["observed"] if t in pred])
-        obs = obs[(obs[:, 0] >= 0) & (obs[:, 0] <= times[-1])]
-        base = np.median(obs[obs[:, 0] < 12 * 3600, 1])
-        model = np.array(run["series"][i])
-        t_obs = obs[np.argmax(obs[:, 1]), 0]
-        t_mod = times[np.argmax(model)]
+        s = score(g["observed"], g["predicted"], times, np.array(run["series"][i]), t0, t0 + times[-1])
+        if s is None:
+            continue
         rows.append({
             "id": gid, "name": r["name"], "grid": r["grid"], "tampa_bay": gid in TAMPA_BAY,
-            "peak_obs": r["peakObs"], "peak_model": r["peakMod"], "peak_err": r["peakMod"] - r["peakObs"],
-            "peak_time_err_h": (t_mod - t_obs) / 3600, "low_obs": r["lowObs"], "low_model": r["lowMod"],
-            "rmse": r["rmse"], "probe_km": r.get("probe_km"),
+            "peak_obs": s.peak_obs, "peak_model": s.peak_model, "peak_err": s.peak_err,
+            "peak_time_err_h": s.peak_time_err_h, "low_obs": s.low_obs, "low_model": s.low_model,
+            "low_time_err_h": s.low_time_err_h, "rmse": s.rmse, "probe_km": r.get("probe_km"),
         })
-        del base
     return rows
 
 
@@ -61,7 +56,7 @@ def main():
     for storm, role in STORMS.items():
         if not (OUT / f"hindcast_gpu_{storm}_bay.json").exists():
             continue
-        rows = score(storm)
+        rows = score_storm(storm)
         doc[storm] = {"role": role, "gauges": rows}
         pe = np.mean([abs(r["peak_err"]) for r in rows])
         tb = [abs(r["peak_err"]) for r in rows if r["tampa_bay"]]

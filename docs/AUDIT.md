@@ -12,7 +12,7 @@ named. Open items are listed as open, never left out.
 - [x] NGS 2019 lidar agrees with soundings to 0.33 m (median)
 - [ ] Bay bathymetry against an independent source (charted depths, published mean depth)
 - [ ] ETOPO (EGM2008) vs NAVD88 offset quantified at the gauges, not assumed
-- [ ] Pipeline assertions: time order, value ranges, coverage, no NaN, datum labels
+- [x] Pipeline assertions: time order, value ranges, gaps, stuck sensors, datum labels, grid shape and orientation, stale exports, wind tables (`data/checks.py`, each check tested to fire)
 - [ ] Gauge stations: sensor outages in storms detected and excluded explicitly (Fort Myers in Ian)
 
 ## Solver
@@ -44,8 +44,8 @@ named. Open items are listed as open, never left out.
 ## Validation
 
 - [x] Scoring rules tested on synthetic gauges with known answers (`validate/tests/test_scoring.py`)
-- [ ] Python and TypeScript scoring agree (median definition fixed 2026-12-18; confirm on the refreshed runs)
-- [ ] Repeatability: the same run twice gives identical series (running)
+- [x] Python and TypeScript scoring agree on every gauge of every storm (`test_python_scoring_agrees_with_what_the_gpu_runs_printed`; median definition fixed 2026-12-18)
+- [x] Repeatability: three Helene runs are bit-for-bit identical (series, max-surface field, step counts)
 - [x] Tuning on Helene only; held-out storms run once; rule changes disclosed with the earlier run kept
 - [x] A fresh test set locked before further physics changes (`validate/LOCKED_TEST_SET.md`)
 - [ ] High-water marks (USGS STN) for inundation, with the still-water baseline
