@@ -30,7 +30,11 @@ class StormParams:
     inflow_deg: float = 20.0       # surface inflow angle toward the centre
     trans_factor: float = 0.55     # share of forward motion added to the wind (Lin & Chavas 2012)
     trans_rotation_deg: float = 20.0  # that added vector is turned clockwise (Lin & Chavas 2012)
-    cd_cap: float = 0.0025         # drag coefficient ceiling at high wind (Powell et al. 2003)
+    # Drag coefficient ceiling at high wind. Powell et al. (2003) found drag levels off
+    # near hurricane force; 0.0020 was chosen on Helene alone (validate/score_tuning.py,
+    # validate/out/tuning_helene.json) from 0.0018-0.0028 and then frozen before the
+    # held-out storms were run.
+    cd_cap: float = 0.0020
     b_min: float = 1.0
     b_max: float = 2.5
     # "radii": per quadrant, a profile through the eyewall max and NHC's 64/50/34 kt radii

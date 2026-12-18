@@ -1,0 +1,46 @@
+{
+ "rule": "Score the Helene drag-ceiling sweep with one rule fixed before looking at results:\nmean of (|peak error| + RMSE) over the Gulf-coast gauges the grids resolve. Excluded:\nthe Atlantic coast (outside the shelf the domain is built for) and Fort Myers (its\ngauge sits up a river the 2.5 km shelf grid cannot see).",
+ "rows": [
+  [
+   0.0018,
+   0.24166292753990312,
+   0.11101607438921934,
+   0.13064685315068378,
+   0.12689457969665535,
+   12
+  ],
+  [
+   0.002,
+   0.2280338582546127,
+   0.09841462375720345,
+   0.12961923449740925,
+   0.04938349990844722,
+   12
+  ],
+  [
+   0.0022,
+   0.2812706767520369,
+   0.14780559200048451,
+   0.13346508475155233,
+   0.11445788307189937,
+   12
+  ],
+  [
+   0.0025,
+   0.35319082974809834,
+   0.21333782134453458,
+   0.13985300840356374,
+   0.21028250141143792,
+   12
+  ],
+  [
+   0.0028,
+   0.3950469431186795,
+   0.2508517502049605,
+   0.14419519291371904,
+   0.2563961879730224,
+   12
+  ]
+ ],
+ "chosen_cd_cap": 0.002
+}
