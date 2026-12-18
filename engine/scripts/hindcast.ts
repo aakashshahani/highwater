@@ -85,6 +85,11 @@ function nearestWet(g: Grid, la: number, lo: number) {
 }
 
 const asset = JSON.parse(readFileSync(join(ROOT, 'data/out/storms', `${storm}.json`), 'utf8'));
+// Drag ceiling per wind source, each chosen on Helene alone and then frozen:
+// parametric 0.0020 (validate/out/tuning_helene.json); HRRR 0.0030, at the top of the
+// range measurements support, where HRRR's ~10% weak winds put it (tuning_helene_hrrr.json)
+const HRRR_CD_CAP = 0.0030;
+if (FORCING === 'hrrr') asset.params.cd_cap = HRRR_CD_CAP;
 if (process.env.CD_CAP) asset.params.cd_cap = Number(process.env.CD_CAP);
 if (process.env.DRAG_LAW) asset.params.drag_law = process.env.DRAG_LAW;
 const gauges = JSON.parse(readFileSync(join(ROOT, 'data/out/gauges', `${storm}.json`), 'utf8')).stations;
