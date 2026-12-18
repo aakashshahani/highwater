@@ -2,6 +2,7 @@
 // copy for the wind field): position by the same Hermite curve as engine/src/storm.wgsl,
 // strength and pressure linear between NHC's six-hourly fixes.
 import type { StormAsset } from '../../../engine/src/storm';
+import { dateText } from '../ui/hud';
 
 export function trackAt(s: StormAsset, epoch: number): { lat: number; lon: number; vmax: number; pc: number } | null {
   const n = s.t.length;
@@ -16,5 +17,4 @@ export function trackAt(s: StormAsset, epoch: number): { lat: number; lon: numbe
   return { lat: herm(s.lat, s.dlat), lon: herm(s.lon, s.dlon), vmax: lin(s.vmax), pc: lin(s.pc) };
 }
 
-const FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' });
-export const clockText = (epoch: number) => FMT.format(new Date(epoch * 1000));
+export const clockText = (epoch: number) => dateText(epoch, false);

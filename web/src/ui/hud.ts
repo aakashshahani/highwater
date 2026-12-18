@@ -13,7 +13,7 @@ export class Hud {
         <nav class="links"><a href="?story">The story</a><a href="?whatif=milton-2024&north=50">What if</a><a href="proof.html">How well it works</a></nav>
       </header>
       <div class="clock"><div class="storm" data-el="storm"></div><div class="when" data-el="when"></div>
-        <div class="bar"><div data-el="progress"></div></div></div>
+        <div class="bar"><div data-el="progress"></div></div><div class="pace" data-el="pace"></div></div>
       <div class="status" data-el="status">Starting</div>
       <nav class="controls">
         <div class="storms" data-el="storms"></div>
@@ -60,17 +60,19 @@ export class Hud {
   }
 
   time(epochSeconds: number, fraction: number, storm: string) {
-    const fmt = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-    });
     this.els.storm.textContent = storm;
-    this.els.when.textContent = `${fmt.format(new Date(epochSeconds * 1000))} EDT`;
+    this.els.when.textContent = `${dateText(epochSeconds)} EDT`;
     this.els.progress.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 10}%`;
   }
 
   status(text: string) {
     this.els.status.textContent = text;
     this.els.status.style.opacity = text ? '1' : '0';
+  }
+
+  /** A short line under the clock, e.g. that this device computes slower than the speed chosen. */
+  pace(text: string) {
+    this.els.pace.textContent = text;
   }
 
   /** Shows what went wrong; the proof page needs no GPU, so it is always offered. */
@@ -84,4 +86,15 @@ export class Hud {
     this.els.status.classList.add('error');
     this.els.status.style.opacity = '1';
   }
+}
+
+// "Tue, Sep 24, 10:12 PM" in Florida's time, built from parts: browsers word the whole
+// differently (Safari writes "Tue, Sep 24 at 10:12 PM")
+const PARTS = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+});
+export function dateText(epochSeconds: number, withDate = true): string {
+  const p = Object.fromEntries(PARTS.formatToParts(new Date(epochSeconds * 1000)).map((x) => [x.type, x.value]));
+  const time = `${p.hour}:${p.minute} ${p.dayPeriod}`;
+  return withDate ? `${p.weekday}, ${p.month} ${p.day}, ${time}` : `${p.weekday} ${time}`;
 }
