@@ -41,11 +41,20 @@ def scores(path: Path, storm: str):
     return out, run.get("stamp", {})
 
 
+def same_code(stamp: dict, base: dict, name: str) -> None:
+    """A variant only means something beside a production run from the same, clean code."""
+    if not stamp or stamp.get("dirty") or base.get("dirty") or stamp.get("commit") != base.get("commit"):
+        raise SystemExit(f"{name}: run from {stamp.get('commit')} (dirty {stamp.get('dirty')}), production from "
+                         f"{base.get('commit')} (dirty {base.get('dirty')}): rerun validate/convergence.sh")
+
+
 def main():
     detail = {}
+    commits = set()
     lines = ["# Convergence", "", __doc__.split("\n\n")[1].replace("\n", " "), ""]
     for storm in START:
-        base, _ = scores(OUT / f"hindcast_gpu_{storm}_bay.json", storm)
+        base, base_stamp = scores(OUT / f"hindcast_gpu_{storm}_bay.json", storm)
+        commits.add(base_stamp.get("commit"))
         lines += [f"## {storm}", "", "| Variant | Largest change in peak | Largest change in lowest level | Mean change in RMSE |",
                   "|---|---|---|---|"]
         for tag, label in VARIANTS.items():
@@ -53,7 +62,8 @@ def main():
             if not p.exists():
                 lines.append(f"| {label} | not run | | |")
                 continue
-            v, _ = scores(p, storm)
+            v, stamp = scores(p, storm)
+            same_code(stamp, base_stamp, p.name)
             dp = max(abs(v[k].peak_model - base[k].peak_model) for k in base)
             dl = max(abs(v[k].low_model - base[k].low_model) for k in base)
             dr = np.mean([v[k].rmse - base[k].rmse for k in base])
@@ -70,6 +80,9 @@ def main():
             lines.append(f"| {name} | {b.peak_obs:.2f} / {b.low_obs:.2f} | {b.peak_model:.2f} / {b.low_model:.2f} | "
                          f"{f.peak_model:.2f} / {f.low_model:.2f} |")
         lines.append("")
+    if len(commits) != 1:
+        raise SystemExit(f"production runs from several commits: {sorted(commits)}")
+    lines.insert(1, f"\nAll runs from commit {commits.pop()}, clean.")
     (OUT / "convergence.md").write_text("\n".join(lines))
     print("\n".join(lines))
 
