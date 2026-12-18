@@ -22,6 +22,7 @@ export interface StoryNow {
 
 interface Chapter {
   id: string;
+  storm: string;                              // which storm's run this chapter shows
   hours: [number, number];                    // the model hour asked for at the start and end
   camera: (u: number) => CameraState;         // u: 0..1 through the chapter
   html: (now: StoryNow) => string;            // the card, with live numbers
@@ -54,7 +55,7 @@ export function measuredAt(g: StoryGauge, t: number): number | undefined {
   return t1 === t0 ? v0 : v0 + ((v1 - v0) * (t - t0)) / (t1 - t0);
 }
 
-export function helene(data: StoryData, at: (lat: number, lon: number) => [number, number]): Chapter[] {
+export function chapters(data: StoryData, milton: StoryData, at: (lat: number, lon: number) => [number, number]): Chapter[] {
   const byId = new Map(data.gauges.map((g) => [g.id, g]));
   const stpete = byId.get('8726520');
   if (!stpete) throw new Error('story: no St. Petersburg gauge');
@@ -68,7 +69,7 @@ export function helene(data: StoryData, at: (lat: number, lon: number) => [numbe
     <p class="fine">Metres of water above NOAA's predicted tide. Model: this simulation, now. Measured: NOAA tide gauges.</p>`;
   return [
     {
-      id: 'open', hours: [36, 40],
+      id: 'open', storm: 'helene-2024', hours: [36, 40],
       camera: (u) => mix({ x: sx, y: sy - 9000, distance: 26000, pitch: 0.95, yaw: 0.25 },
         { x: sx - 20000, y: sy - 30000, distance: 160000, pitch: 0.7, yaw: 0.1 }, ease(u)),
       html: (now) => `
@@ -79,7 +80,7 @@ export function helene(data: StoryData, at: (lat: number, lon: number) => [numbe
           Scroll to move through the storm. Time only runs forward: the sea is computed, not replayed.</p>`,
     },
     {
-      id: 'storm', hours: [40, 47],
+      id: 'storm', storm: 'helene-2024', hours: [40, 47],
       camera: (u) => mix({ x: -60000, y: -120000, distance: 900000, pitch: 0.45, yaw: 0 },
         { x: -150000, y: -60000, distance: 650000, pitch: 0.6, yaw: -0.15 }, ease(u)),
       html: (now) => `
@@ -92,7 +93,7 @@ export function helene(data: StoryData, at: (lat: number, lon: number) => [numbe
           storm lets the sea rise about a centimetre for every hectopascal.</p>`,
     },
     {
-      id: 'shelf', hours: [47, 49],
+      id: 'shelf', storm: 'helene-2024', hours: [47, 49],
       depthLines: (u) => Math.min(1, u / 0.15) * Math.min(1, (1 - u) / 0.15),
       camera: (u) => mix({ x: -120000, y: -60000, distance: 420000, pitch: 1.0, yaw: 0.7 },
         { x: -60000, y: -20000, distance: 300000, pitch: 1.05, yaw: 0.45 }, ease(u)),
@@ -105,7 +106,7 @@ export function helene(data: StoryData, at: (lat: number, lon: number) => [numbe
         <p class="fine">Distances measured on the model's sea floor (NOAA ETOPO 2022, 2.5 km cells), due west of the bay's mouth.</p>`,
     },
     {
-      id: 'bay', hours: [49, 54],
+      id: 'bay', storm: 'helene-2024', hours: [49, 54],
       camera: (u) => mix({ x: 8000, y: -6000, distance: 130000, pitch: 0.75, yaw: 0.1 },
         { x: 6000, y: 6000, distance: 80000, pitch: 0.85, yaw: 0.2 }, ease(u)),
       html: (now) => `
@@ -116,6 +117,21 @@ export function helene(data: StoryData, at: (lat: number, lon: number) => [numbe
         <p class="fine">City lights: NASA Black Marble 2016. Going dark shows where the model puts water on
           the ground, not where power failed.</p>`,
     },
+    {
+      id: 'milton', storm: 'milton-2024', hours: [57, 62.5],
+      camera: (u) => mix({ x: 2000, y: -14000, distance: 150000, pitch: 0.7, yaw: -0.2 },
+        { x: 6000, y: 4000, distance: 90000, pitch: 0.85, yaw: 0.05 }, ease(u)),
+      html: (now) => `
+        <h2>The other side: Milton</h2>
+        <p>Thirteen days later Hurricane Milton came ashore at Siesta Key, south of the bay. North of its
+          eye the wind blew off the land and pushed the bay out to sea: the water fell below the tide
+          instead of rising.</p>
+        ${table(milton.gauges, now)}
+        <p class="fine">Here the model empties the bay at the right hour but not as far as it really emptied. Its wind is built from the
+          Hurricane Center's track and wind radii, and near Tampa Bay in Milton that wind ran 15-40% below
+          what buoys measured. Driven instead by NOAA's analysed HRRR winds, the same model's lowest levels
+          in the bay are within 0.11 m on average.</p>`,
+    },
   ];
 }
 
@@ -125,7 +141,7 @@ export class Story {
   private root: HTMLElement;
   private cards: HTMLElement[] = [];
   private computing: HTMLElement;
-  private asked = 0;     // the latest hour asked for (never goes back)
+  private asked = new Map<string, number>();   // per storm, the latest hour asked for (never goes back)
 
   constructor(root: HTMLElement, chapters: Chapter[], end: string) {
     this.chapters = chapters;
@@ -153,10 +169,11 @@ export class Story {
   /** The camera and the model hour this scroll position asks for. On a tall, narrow screen
    * the camera pulls back to keep the width in view and the subject sits in the upper half
    * (the card covers the lower). */
-  frame(aspect: number): { camera: CameraState; hour: number; depthLines: number } {
+  frame(aspect: number): { storm: string; camera: CameraState; hour: number; depthLines: number } {
     const { k, u } = this.where();
     const c = this.chapters[k];
-    this.asked = Math.max(this.asked, lerp(c.hours[0], c.hours[1], u));
+    const hour = Math.max(this.asked.get(c.storm) ?? 0, lerp(c.hours[0], c.hours[1], u));
+    this.asked.set(c.storm, hour);
     const cam = c.camera(u);
     if (aspect < 0.9) {
       cam.distance *= Math.min(2.2, 0.8 / aspect);
@@ -164,14 +181,24 @@ export class Story {
       cam.x -= Math.sin(cam.yaw) * 0.22 * cam.distance * Math.sin(cam.pitch);
       cam.y -= Math.cos(cam.yaw) * 0.22 * cam.distance * Math.sin(cam.pitch);
     }
-    return { camera: cam, hour: this.asked, depthLines: c.depthLines?.(u) ?? 0 };
+    return { storm: c.storm, camera: cam, hour, depthLines: c.depthLines?.(u) ?? 0 };
   }
 
-  /** Refresh the cards' live numbers, and say when the model is behind the scroll. */
-  show(now: StoryNow, clock: (t: number) => string) {
-    this.chapters.forEach((c, i) => { this.cards[i].innerHTML = c.html(now); });
-    const behind = this.asked * 3600 - now.t;
-    this.computing.textContent = behind > 900 ? `computing: ${clock(now.t)}` : '';
-    this.computing.classList.toggle('on', behind > 900);
+  /** Refresh the cards' live numbers (each from its own storm's run), and say when the
+   * model is behind the scroll. */
+  show(nowFor: (storm: string) => StoryNow | undefined, clock: (storm: string, t: number) => string) {
+    this.chapters.forEach((c, i) => { const now = nowFor(c.storm); if (now) this.cards[i].innerHTML = c.html(now); });
+    const c = this.chapters[this.where().k];
+    const now = nowFor(c.storm);
+    const behind = now ? (this.asked.get(c.storm) ?? 0) * 3600 - now.t : Infinity;
+    const on = behind > 900;
+    this.computing.textContent = !now ? 'loading' : on ? `computing: ${clock(c.storm, now.t)}` : '';
+    this.computing.classList.toggle('on', on);
+  }
+
+  /** The storms the reader is in or about to reach (to load ahead). */
+  upcoming(): string[] {
+    const { k } = this.where();
+    return [...new Set(this.chapters.slice(k, k + 2).map((c) => c.storm))];
   }
 }
