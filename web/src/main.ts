@@ -170,6 +170,14 @@ async function main() {
     const fromHour = storyMode ? STORY_FROM[id] : params.has('from') ? Number(params.get('from')) : NaN;
     const checkpoint = Number.isFinite(fromHour) ? await loadCheckpoint(id, fromHour, shelf, bay) : undefined;
     const real = await loadJSON<StormAsset>(`storms/${id}.json`);
+    // what-if: the real track's validated highest water in every bay cell, to draw the moved storm's against
+    let realMax: Float32Array | undefined;
+    if (whatIf) {
+      const r = await fetch(`${import.meta.env.BASE_URL}data/story/${id}_bay_etamax.bin`);
+      if (!r.ok) throw new Error(`what if: no highest-water field for ${id} (${r.status})`);
+      realMax = new Float32Array(await r.arrayBuffer());
+      if (realMax.length !== bay.nx * bay.ny) throw new Error(`what if: highest-water field has ${realMax.length} cells, the bay grid ${bay.nx * bay.ny}`);
+    }
     let run = await Run.start(device, shelf, bay, whatIf ? shiftStorm(real, north, 0) : real, id, checkpoint);
     let wind: WindStreaks | null = null;
     let eye: EyeMarker | null = null;
@@ -193,7 +201,7 @@ async function main() {
         const parent = g === bay ? { U0: run.shelf.buffers.U0, S: run.shelf.buffers.S, originX: shelf.x0 - cx, originY: shelf.y0 - cy,
           dx: shelf.dx, nx: shelf.nx, ny: shelf.ny } : undefined;
         renderer.addGrid({ nx: g.nx, ny: g.ny, dx: g.dx, originX: g.x0 - cx, originY: g.y0 - cy, S: b.S, U0: b.U0, STATS: b.STATS,
-          F: b.F, hole: h, light: g.light, parent });
+          F: b.F, hole: h, light: g.light, parent, reference: g === bay ? realMax : undefined });
       }
     };
     attach();
@@ -373,7 +381,7 @@ async function main() {
       wind?.update(enc, viewProj, view.distance / 5000, view.distance * 0.0005);
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
-        surgeReference: 0, exposure: 1, time: target, showMax: whatIfDone, eye: view.eye, depthLines,
+        surgeReference: 0, exposure: 1, time: target, showMax: whatIfDone, showDiff: panel?.view === 'diff', eye: view.eye, depthLines,
         moon: MOON,
         // zoomed in on the bay, the coarse Gulf grid around it dims to context
         contextDim: 0.45 * Math.min(1, Math.max(0, (400_000 - view.distance) / 250_000)),
