@@ -171,10 +171,15 @@ export class Simulation {
 
   /** Prescribed surface on "eta" edges: west[ny], east[ny], south[nx], north[nx]. */
   setBoundaryEta(values: Float32Array) {
+    // a NaN here would be clamped to the ground on the GPU and vanish silently
+    if (!values.every(Number.isFinite)) throw new Error('boundary levels must be finite');
     this.device.queue.writeBuffer(this.BND, 0, values);
   }
 
   setState(eta: Float32Array, hu?: Float32Array, hv?: Float32Array, t = 0) {
+    if (eta.length !== this.nx * this.ny || (hu && hu.length !== eta.length) || (hv && hv.length !== eta.length)) {
+      throw new Error(`state arrays must hold ${this.nx * this.ny} cells`);
+    }
     const n = this.nx * this.ny;
     const u = new Float32Array(n * 4);
     for (let k = 0; k < n; k++) {
@@ -183,7 +188,10 @@ export class Simulation {
       u[4 * k + 2] = hv ? hv[k] : 0;
     }
     this.device.queue.writeBuffer(this.U0, 0, u);
-    this.device.queue.writeBuffer(this.ctl, 0, new Float32Array([t, 0, 0, t, 0, 0, 0, 0]));
+    const c = new ArrayBuffer(CONTROL_BYTES);
+    new Float32Array(c).set([t, 0, 0, t]);
+    new Uint32Array(c).set([0, 0, 0, 0xffffffff], 4);  // speed, steps, bad count, first bad cell (+1); min starts high
+    this.device.queue.writeBuffer(this.ctl, 0, c);
     this.resetStats();
   }
 
@@ -271,6 +279,7 @@ export class Simulation {
       this.encodeSteps(enc, count);
       this.device.queue.submit([enc.finish()]);
       const c = await this.readControl();
+      this.check(c);
       if (c.dt > 0) this.last = { t: c.t, dt: c.dt };
       else this.last.t = c.t;
       onProgress?.(c.t, c.steps);
@@ -282,7 +291,17 @@ export class Simulation {
     const raw = await this.read(this.ctl, CONTROL_BYTES);
     const f = new Float32Array(raw);
     const u = new Uint32Array(raw);
-    return { t: f[0], dt: f[2], steps: u[5] };
+    return { t: f[0], dt: f[2], steps: u[5], bad: u[6], firstBad: u[7] === 0xffffffff ? -1 : u[7] - 1 };
+  }
+
+  /** Throws if the GPU found any impossible state: a non-finite value, water below the
+   * bed, or a current over 20 m/s. Called after every batch, so nothing bad is silent. */
+  check(c: { t: number; bad: number; firstBad: number }) {
+    if (c.bad > 0) {
+      const k = c.firstBad;
+      const where = k >= 0 ? `cell (${k % this.nx}, ${Math.floor(k / this.nx)})` : 'unknown cell';
+      throw new Error(`simulation unhealthy at t=${c.t.toFixed(1)} s: ${c.bad} bad cell-steps, first at ${where}`);
+    }
   }
 
   async readState() {

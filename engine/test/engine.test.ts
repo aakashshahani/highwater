@@ -86,6 +86,14 @@ describe('engine vs reference solver', () => {
     expect(l1(r.eta.map((e, k) => e - r.z[k]), f32(fx.ref.eta).map((e, k) => e - r.z[k]))).toBeLessThan(1e-3);
   });
 
+  it('stops a run loudly when the state goes non-finite', async () => {
+    const fx = load('dam_break_wet');
+    const eta = f32(fx.eta0);
+    eta[fx.nx + 7] = NaN;
+    const bad = { ...fx, eta0: Buffer.from(eta.buffer).toString('base64') };
+    await expect(harness.page.evaluate((input) => window.runFixture(input), bad as never)).rejects.toThrow(/unhealthy/);
+  });
+
   for (const name of ['wind_channel', 'inertial', 'barometer', 'eta_boundary']) {
     it(`${name}: matches the reference`, async () => {
       const fx = load(name);

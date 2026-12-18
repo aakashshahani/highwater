@@ -29,8 +29,15 @@ struct Params {
 // compensated (Kahan) sum so 40,000 steps don't drift.
 struct Control {
   t: f32, t_comp: f32, dt: f32, t_stage: f32,
-  speed_bits: atomic<u32>, steps: u32, _a: u32, _b: u32,
+  speed_bits: atomic<u32>, steps: u32,
+  bad: atomic<u32>,      // cells found non-finite, below the bed, or racing (see `stats`)
+  first_bad: atomic<u32>, // lowest such cell index + 1 (0xffffffff = none; the host resets it)
 };
+
+const RUNAWAY: f32 = 20.0;  // m/s; real surge currents are a few m/s
+
+// Non-finite by bit pattern: compilers may assume NaN never happens and drop x != x.
+fn finite(x: f32) -> bool { return (bitcast<u32>(x) & 0x7f800000u) != 0x7f800000u; }
 
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read_write> ctl: Control;
@@ -284,10 +291,19 @@ fn rhs(st: bool, i: u32, j: u32) -> vec3f {
   return vec3f(d_eta, d_hu, d_hv);
 }
 
-fn euler(q: vec4f, d: vec3f, z: f32, dt: f32) -> vec4f {
-  let e1 = max(q.x + dt * d.x, z);
+fn flag_bad(k: u32) {
+  atomicAdd(&ctl.bad, 1u);
+  atomicMin(&ctl.first_bad, k + 1u);
+}
+
+fn euler(q: vec4f, d: vec3f, z: f32, dt: f32, k: u32) -> vec4f {
+  let raw = q.x + dt * d.x;
   var a1 = q.y + dt * d.y;
   var b1 = q.z + dt * d.z;
+  // checked before any clamp: GPU max() returns the other operand for NaN, so a
+  // non-finite surface would otherwise silently become dry ground
+  if (!finite(raw) || !finite(a1) || !finite(b1)) { flag_bad(k); }
+  let e1 = max(raw, z);
   if (e1 - z <= H_DRY) { a1 = 0.0; b1 = 0.0; }
   return vec4f(e1, a1, b1, 0.0);
 }
@@ -296,7 +312,7 @@ fn euler(q: vec4f, d: vec3f, z: f32, dt: f32) -> vec4f {
 fn update1(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= P.nx || id.y >= P.ny) { return; }
   let k = idx(id.x, id.y);
-  U1[k] = euler(U0[k], rhs(false, id.x, id.y), S[k].x, ctl.dt);
+  U1[k] = euler(U0[k], rhs(false, id.x, id.y), S[k].x, ctl.dt, k);
 }
 
 @compute @workgroup_size(16, 16)
@@ -305,7 +321,7 @@ fn update2(@builtin(global_invocation_id) id: vec3u) {
   let k = idx(id.x, id.y);
   let z = S[k].x;
   let dt = ctl.dt;
-  let q2 = euler(U1[k], rhs(true, id.x, id.y), z, dt);
+  let q2 = euler(U1[k], rhs(true, id.x, id.y), z, dt, k);
   let q0 = U0[k];
   let eta = max(0.5 * (q0.x + q2.x), z);
   var hu = 0.5 * (q0.y + q2.y);
@@ -387,6 +403,11 @@ fn stats(@builtin(global_invocation_id) id: vec3u) {
   let z = S[k].x;
   let h = max(q.x - z, 0.0);
   var s = STATS[k];
+  // health: anything impossible is counted, and the run is stopped by the host
+  let speed = sqrt(vel(h, q.y) * vel(h, q.y) + vel(h, q.z) * vel(h, q.z));
+  if (!finite(q.x) || !finite(q.y) || !finite(q.z) || q.x < z - 1e-3 || (h > 0.1 && speed > RUNAWAY)) {
+    flag_bad(k);
+  }
   if (q.x > s.x) { s.x = q.x; s.y = ctl.t; }
   if (h > P.wet_depth && s.z < 0.0) { s.z = ctl.t; }
   s.w = max(s.w, sqrt(vel(h, q.y) * vel(h, q.y) + vel(h, q.z) * vel(h, q.z)));

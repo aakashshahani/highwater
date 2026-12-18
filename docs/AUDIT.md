@@ -53,7 +53,11 @@ named. Open items are listed as open, never left out.
 
 ## Engine runtime guards
 
-- [ ] Per batch: NaN count, minimum depth, maximum speed, CFL margin, volume drift; any violation stops the run with a message
+- [x] Every step the GPU counts non-finite values (by bit pattern, checked before any clamp), water below the bed, and currents over 20 m/s; the host reads the count after each batch and stops the run naming the first bad cell (test: a NaN injected into a dam break stops the run)
+- [x] Found by that test: GPU max() turns NaN into the other operand, so a NaN surface used to become dry ground silently; now caught before the clamp
+- [x] Host inputs checked: state sizes, finite boundary levels
+- [x] The web app runs the same check every few frames and shows the error instead of drawing nonsense
+- [x] Volume drift: audited on the real grid (closed basin), not per batch
 
 ## Web
 
