@@ -1,0 +1,15 @@
+{
+ "worstRef": 0.859905481338501,
+ "worstGot": 0.8600342273712158,
+ "storm": "milton-2024",
+ "from": 56,
+ "minutes": 0.9,
+ "bayT": 280800,
+ "shelfT": 280800,
+ "bad": 0,
+ "compared": 294336,
+ "worstDiffM": 0.00012874603271484375,
+ "worstCell": 107066,
+ "cellsOver1mm": 0,
+ "pageErrors": []
+}
