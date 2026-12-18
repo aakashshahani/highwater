@@ -21,6 +21,7 @@ const WINDOWS: Record<string, [string, string]> = {
   'idalia-2023': ['2023-08-28T18:00:00Z', '2023-08-31T00:00:00Z'],
 };
 const MANNING = 0.022;
+const RAMP_S = 12 * 3600; // the storm fades in over 12 h so the sea doesn't ring at the start
 
 const epoch = (s: string) => Date.parse(s.endsWith('Z') ? s : `${s}Z`) / 1000;
 const meta = JSON.parse(readFileSync(join(ROOT, 'data/out/web', `${gridName}.json`), 'utf8'));
@@ -51,7 +52,7 @@ console.log(`${storm} on ${gridName} (${meta.nx}x${meta.ny}), ${((t1 - t0) / 360
 const out = (await harness.page.evaluate((input) => window.runHindcast(input), {
   nx: meta.nx, ny: meta.ny, dx: meta.dx, z: b64(z), lat: b64(lat), lon: b64(lon), manning: MANNING,
   bc: { west: 'eta', east: 'eta', south: 'eta', north: 'wall' }, asset, epoch0: t0, tEnd: t1 - t0,
-  every: 600, probes,
+  every: 600, probes, ramp: RAMP_S,
 } as never)) as { times: number[]; probes: number[][]; etaMax: string; steps: number; ms: number };
 await harness.close();
 console.log(`${out.steps} steps in ${(out.ms / 1000).toFixed(1)} s on the GPU`);

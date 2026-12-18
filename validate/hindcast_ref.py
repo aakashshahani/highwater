@@ -24,6 +24,7 @@ from ref.swe import RHO_WATER, Boundary, Forcing, G, Model  # noqa: E402
 
 P_AMBIENT = 101300.0
 MANNING_SEA = 0.022
+RAMP_S = 12 * 3600.0  # the storm fades in over 12 h (raised cosine), as in the GPU runs
 START = {"helene-2024": "2024-09-25T00:00", "milton-2024": "2024-10-07T12:00",
          "ian-2022": "2022-09-26T12:00", "idalia-2023": "2023-08-28T18:00"}
 END = {"helene-2024": "2024-09-27T18:00", "milton-2024": "2024-10-10T18:00",
@@ -49,7 +50,8 @@ def main(storm: str) -> None:
         tq = np.floor(t / 300.0) * 300.0  # refresh the storm every 5 minutes
         if cache["t"] != tq:
             p, _, _, tx, ty = fields(track.at(tq), lat, lon, track.params)
-            cache.update(t=tq, p=p, tx=tx, ty=ty)
+            r = 0.5 * (1 - np.cos(np.pi * min(1.0, (tq - t0) / RAMP_S)))
+            cache.update(t=tq, p=P_AMBIENT + r * (p - P_AMBIENT), tx=r * tx, ty=r * ty)
         return cache
 
     def ib(t, edge):

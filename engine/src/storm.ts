@@ -34,6 +34,8 @@ export interface StormOptions {
   quant?: number;
   /** ambient pressure for the open-edge inverse barometer, Pa */
   pAmbient?: number;
+  /** seconds over which the storm fades in from rest (raised cosine); 0 = no ramp */
+  ramp?: number;
 }
 
 export function decodeF32(b64: string): Float32Array {
@@ -95,6 +97,7 @@ export class StormForcing {
     f[12] = pr.trans_rotation_deg; f[13] = pr.cd_cap; f[14] = pr.b_min; f[15] = pr.b_max;
     f[16] = Math.log(storm.profile_r0);
     f[17] = (Math.log(storm.profile_r1) - Math.log(storm.profile_r0)) / (storm.profile_n - 1);
+    f[18] = opts.ramp ?? 0;
 
     const geo = new Float32Array(this.sim.nx * this.sim.ny * 2);
     for (let c = 0; c < this.sim.nx * this.sim.ny; c++) { geo[2 * c] = lat[c]; geo[2 * c + 1] = lon[c]; }

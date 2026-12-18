@@ -20,7 +20,7 @@ export interface FixtureInput {
 export interface StormInput { asset: StormAsset; epoch0: number; nx: number; ny: number; lat: string; lon: string; times: number[] }
 export interface HindcastInput {
   nx: number; ny: number; dx: number; z: string; lat: string; lon: string; manning: number;
-  bc: Record<string, Edge>; asset: StormAsset; epoch0: number; tEnd: number; every: number; probes: number[];
+  bc: Record<string, Edge>; asset: StormAsset; epoch0: number; tEnd: number; every: number; probes: number[]; ramp: number;
 }
 export interface HindcastOutput { times: number[]; probes: number[][]; etaMax: string; tMax: string; steps: number; ms: number }
 export interface FixtureOutput { eta: string; hu: string; hv: string; t: number; steps: number; ms: number }
@@ -88,7 +88,7 @@ window.runHindcast = async (input) => {
   const sim = await Simulation.create(device, {
     nx: input.nx, ny: input.ny, dx: input.dx, dy: input.dx, z, manning: input.manning, coriolis, bc: input.bc,
   });
-  const storm = await StormForcing.attach(device, sim, input.asset, lat, f32(input.lon), { epoch0: input.epoch0 });
+  const storm = await StormForcing.attach(device, sim, input.asset, lat, f32(input.lon), { epoch0: input.epoch0, ramp: input.ramp });
   sim.setState(z.map((zz) => Math.max(0, zz)));
   const times: number[] = [];
   const probes: number[][] = input.probes.map(() => []);
