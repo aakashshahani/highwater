@@ -84,6 +84,26 @@ No loading screen of a video: the first thing you see is the simulation running.
   clip of your street flooding (MediaRecorder), ready for a phone's share sheet.
 - A "lab" strip for engineers: GPU name, steps per second, time step, mass error.
 
+## 4b. Story mode: how it works
+
+- **It starts mid-storm.** A phone cannot compute 36 hours of storm before the first
+  chapter, so the story starts from a checkpoint: both grids' full state and statistics
+  at hour 36 of Helene, saved by the same app (`web/scripts/checkpoint.mjs`, stamped with
+  the commit). A run resumed from it gives the validated hindcast's highest water in every
+  bay cell (`web/scripts/parity.mjs helene-2024 36`). From there every frame is computed on
+  the visitor's device. The page says so.
+- **Time only runs forward.** Scrolling moves the camera and asks for a later hour; the
+  model gets there as fast as the device allows (a small "computing" figure shows when it
+  is behind). Scrolling back moves the camera back but not the water: nothing is replayed
+  from a recording. The page says that too.
+- **Chapters (Helene, hours 36-54)**: 1 cold open on St. Petersburg's gauge (model and
+  measured, ticking), 2 the storm (eye, pressure from NHC's track, hurricane-wind radius
+  from NHC's radii), 3 the shelf (depth: why this coast floods), 4 the bay (gauges light
+  up, measured and modelled curves). Chapter 6 (Milton's blowout) needs a second
+  checkpoint and a storm switch; after chapters 1-4 work.
+- **Numbers on screen** come from the live model (probe cells, the same as the hindcast's
+  gauges) or from cited data (NHC track and radii, NOAA gauges), labelled which is which.
+
 ## 5. Order of work
 
 | Step | What | Done when |
