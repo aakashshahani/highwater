@@ -35,4 +35,5 @@ for r in sorted(rows):
     print(f"{r[0]:.4f}  {r[1]:.3f}  {r[2]:.3f}      {r[3]:.3f}  {r[4]:.3f}           {r[5]}")
 best = min(rows, key=lambda r: r[1])
 print(f"best: cd_cap {best[0]}")
-(OUT / ("tuning_helene.json" if forcing == "parametric" else f"tuning_helene_{forcing}.json")).write_text(json.dumps({"rule": __doc__, "rows": rows, "chosen_cd_cap": best[0]}, indent=1))
+name = "tuning_helene.json" if forcing == "parametric" else f"tuning_helene_{forcing}.json"
+(OUT / name).write_text(json.dumps({"rule": __doc__, "rows": rows, "chosen_cd_cap": best[0]}, indent=1))

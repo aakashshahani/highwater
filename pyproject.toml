@@ -6,3 +6,6 @@ line-length = 135
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["domain", "terrain", "storms", "checks", "ref", "validate"]
