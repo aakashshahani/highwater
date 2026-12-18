@@ -33,7 +33,8 @@ from scipy.interpolate import griddata
 from scipy.spatial import Delaunay
 from terrain import OUT, RAW, UTM17, GridSpec, geometry
 
-DX = 150.0
+DX = float(__import__("os").environ.get("BAY_DX", 150.0))
+NAME = "bay" if DX == 150.0 else f"bay{int(DX)}"
 S3 = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem"
 NGS2019 = f"/vsicurl/{S3}/NGS_TampaBay_Topobathy_DEM_2019_9278/NGS_TampaBay_Topobathy_DEM_2019_m9278_EPSG-6346.vrt"
 USF2022 = f"/vsicurl/{S3}/USF_Tampa_Bay_Bathy_2022_9856/DTM_Tampa_USF_topo_seabe_final.tif"
@@ -104,17 +105,17 @@ def soundings(transform, shape):
 
 
 def main():
-    spec = GridSpec("bay", BAY, DX, [])
+    spec = GridSpec(NAME, BAY, DX, [])
     x0, y0, nx, ny = geometry(spec)
     shape = (ny, nx)
     transform = from_origin(x0, y0 + ny * DX, DX, DX)
     cache = RAW / "cache"
     cache.mkdir(exist_ok=True)
-    print(f"bay grid {nx} x {ny} cells of {DX:.0f} m")
+    print(f"{NAME} grid {nx} x {ny} cells of {DX:.0f} m")
 
     layers = {}
-    layers["ngs"] = warp_to_grid(NGS2019, transform, shape, coarse_factor=40, cache=cache / "bay_ngs2019.npy")
-    layers["usf"] = warp_to_grid(USF2022, transform, shape, coarse_factor=20, cache=cache / "bay_usf2022.npy") + USF_TO_NAVD88
+    layers["ngs"] = warp_to_grid(NGS2019, transform, shape, coarse_factor=40, cache=cache / f"{NAME}_ngs2019.npy")
+    layers["usf"] = warp_to_grid(USF2022, transform, shape, coarse_factor=20, cache=cache / f"{NAME}_usf2022.npy") + USF_TO_NAVD88
     binned, _ = soundings(transform, shape)
     land = three_dep(x0, y0, nx, ny)
     etopo = warp_to_grid(str(ETOPO), transform, shape)
@@ -161,10 +162,10 @@ def main():
     yc = y0 + (np.arange(ny) + 0.5) * DX
     X, Y = np.meshgrid(xc, yc)
     lon, lat = Transformer.from_crs(UTM17, "EPSG:4326", always_xy=True).transform(X, Y)
-    meta = {"name": "bay", "crs": "EPSG:26917", "datum": "NAVD88", "x0": x0, "y0": y0, "dx": DX,
+    meta = {"name": NAME, "crs": "EPSG:26917", "datum": "NAVD88", "x0": x0, "y0": y0, "dx": DX,
             "nx": nx, "ny": ny, "sources": SOURCES}
     OUT.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(OUT / "bay.npz", z=z.astype(np.float32), lat=lat, lon=lon, source=src, meta=json.dumps(meta))
+    np.savez_compressed(OUT / f"{NAME}.npz", z=z.astype(np.float32), lat=lat, lon=lon, source=src, meta=json.dumps(meta))
     for k, name in enumerate(SOURCES):
         print(f"  {name}: {(src == k).sum()} cells")
     print(f"z {z.min():.1f} to {z.max():.1f} m; water (z < 0): {(z < 0).mean():.0%}")

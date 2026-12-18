@@ -33,6 +33,9 @@ export async function openHarness(): Promise<Harness> {
   const browser: Browser = await puppeteer.launch({
     executablePath,
     headless: true,
+    // a 78-hour storm on two grids takes ~3 minutes in one page call; puppeteer's
+    // default 180 s limit cut Milton and Ian off once
+    protocolTimeout: 60 * 60 * 1000,
     args: ['--enable-unsafe-webgpu', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--no-first-run'],
   });
   const page = await browser.newPage();

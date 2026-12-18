@@ -97,6 +97,11 @@ SPECS = {
         str(RAW / "ETOPO_2022_v1_15s_N30W090_surface.tif"),
         str(RAW / "ETOPO_2022_v1_15s_N45W090_surface.tif"),
     ]),
+    # half the spacing, for the convergence study (validate/convergence.md)
+    "shelf_fine": GridSpec("shelf_fine", DOMAIN, 1250.0, [
+        str(RAW / "ETOPO_2022_v1_15s_N30W090_surface.tif"),
+        str(RAW / "ETOPO_2022_v1_15s_N45W090_surface.tif"),
+    ]),
     "bay": GridSpec("bay", BAY, 150.0, [
         "netcdf:" + str(RAW / "tampa_bay_13_navd88_2014.nc") + ":Band1",
         str(RAW / "ETOPO_2022_v1_15s_N30W090_surface.tif"),

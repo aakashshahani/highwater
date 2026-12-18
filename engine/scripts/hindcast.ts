@@ -105,9 +105,14 @@ if (grids.length === 1) {
   const r = (await harness.page.evaluate((input) => window.runHindcast(input), {
     nx: shelf.meta.nx, ny: shelf.meta.ny, dx: shelf.meta.dx, z: b64(shelf.z), lat: b64(shelf.lat), lon: b64(shelf.lon),
     manning: MANNING, bc: { west: 'eta', east: 'eta', south: 'eta', north: 'wall' }, asset, epoch0: t0,
-    tEnd: t1 - t0, every: 600, probes: probesOn(0), ramp: RAMP_S,
-  } as never)) as { times: number[]; probes: number[][]; etaMax: string; steps: number; ms: number };
+    tEnd: t1 - t0, every: 600, probes: probesOn(0), ramp: RAMP_S, closed: process.env.CLOSED === '1',
+  } as never)) as { times: number[]; probes: number[][]; etaMax: string; steps: number; ms: number; volume: number[] };
   out = { times: r.times, series: r.probes, steps: [r.steps], ms: r.ms, etaMax: r.etaMax };
+  if (process.env.CLOSED === '1') {
+    const v0 = r.volume[0];
+    const worst = Math.max(...r.volume.map((v) => Math.abs(v - v0) / v0));
+    console.log(`closed basin: total volume ${v0.toExponential(6)} m, worst relative change ${worst.toExponential(2)}`);
+  }
 } else {
   const r = (await harness.page.evaluate((input) => window.runNested(input), {
     parent: gridInput(shelf, 0), child: gridInput(grids[1], 1), asset, epoch0: t0, tEnd: t1 - t0,
@@ -132,7 +137,9 @@ for (const [i, g] of gauges.entries()) {
   }
   if (!resid.length) continue;
   const early = resid.filter(([t]) => t < 12 * 3600).map(([, v]) => v).sort((a, b) => a - b);
-  const base = early.length ? early[Math.floor(early.length / 2)] : 0;
+  // median as numpy defines it (mean of the two middle values when the count is even)
+  const mid = Math.floor(early.length / 2);
+  const base = !early.length ? 0 : early.length % 2 ? early[mid] : 0.5 * (early[mid - 1] + early[mid]);
   const model = (t: number) => {
     const ts = out.times;
     if (t <= ts[0]) return out.series[i][0] * (t / ts[0]);
