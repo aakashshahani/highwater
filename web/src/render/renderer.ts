@@ -62,12 +62,17 @@ export class Renderer {
   private draws: GridDraw[] = [];
   private depth?: GPUTexture;
   private msaa?: GPUTexture;
-  readonly sampleCount = 4;
+  /** anti-aliasing samples (1 = none) and the highest device-pixel ratio drawn at: phones get
+   * less of both, since their GPUs also run the model */
+  readonly sampleCount: number;
+  readonly maxDpr: number;
   /** extra draws after the water (wind streaks), in the same render pass */
   extras: ((pass: GPURenderPassEncoder) => void)[] = [];
 
-  constructor(device: GPUDevice, canvas: HTMLCanvasElement) {
+  constructor(device: GPUDevice, canvas: HTMLCanvasElement, opts: { sampleCount?: number; maxDpr?: number } = {}) {
     this.device = device;
+    this.sampleCount = opts.sampleCount ?? 4;
+    this.maxDpr = opts.maxDpr ?? 2;
     this.canvas = canvas;
     this.context = canvas.getContext('webgpu')!;
     this.format = navigator.gpu.getPreferredCanvasFormat();
@@ -154,7 +159,7 @@ export class Renderer {
   }
 
   private resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     const w = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
     const h = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h || !this.depth) {
@@ -163,7 +168,9 @@ export class Renderer {
       this.depth?.destroy();
       this.msaa?.destroy();
       this.depth = this.device.createTexture({ size: [w, h], format: 'depth24plus', sampleCount: this.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT });
-      this.msaa = this.device.createTexture({ size: [w, h], format: this.format, sampleCount: this.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      this.msaa = this.sampleCount > 1
+        ? this.device.createTexture({ size: [w, h], format: this.format, sampleCount: this.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT })
+        : undefined;
     }
   }
 
@@ -196,8 +203,10 @@ export class Renderer {
     }
     const pass = encoder.beginRenderPass({
       colorAttachments: [{
-        view: this.msaa!.createView(), resolveTarget: this.context.getCurrentTexture().createView(),
-        clearValue: { r: 0.012, g: 0.016, b: 0.028, a: 1 }, loadOp: 'clear', storeOp: 'discard',
+        ...(this.msaa
+          ? { view: this.msaa.createView(), resolveTarget: this.context.getCurrentTexture().createView(), storeOp: 'discard' as const }
+          : { view: this.context.getCurrentTexture().createView(), storeOp: 'store' as const }),
+        clearValue: { r: 0.012, g: 0.016, b: 0.028, a: 1 }, loadOp: 'clear',
       }],
       depthStencilAttachment: { view: this.depth!.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
     });
