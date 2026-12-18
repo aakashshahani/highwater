@@ -1,5 +1,5 @@
 [tool.pytest.ini_options]
-testpaths = ["ref/tests"]
+testpaths = ["ref/tests", "validate/tests"]
 
 [tool.ruff]
 line-length = 120

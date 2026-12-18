@@ -1,0 +1,61 @@
+# Audit
+
+Every part of highwater, the checks that show it is right, and their status. A box is
+ticked only when a test or a measurement in this repository backs it; the evidence is
+named. Open items are listed as open, never left out.
+
+## Data
+
+- [x] Best tracks parse into one record per time, radii per threshold and quadrant (`data/storms.py`; Helene peak 120 kt / 941 hPa matches NHC's report)
+- [x] Gauge water levels and tide predictions in the same datum, NAVD88 (`data/gauges.py` requests `datum=NAVD` for both)
+- [x] USF 2022 lidar converted from ellipsoid heights: measured offset 24.61 m against NAVD88 soundings, IQR 0.77 m (`data/bay.py`)
+- [x] NGS 2019 lidar agrees with soundings to 0.33 m (median)
+- [ ] Bay bathymetry against an independent source (charted depths, published mean depth)
+- [ ] ETOPO (EGM2008) vs NAVD88 offset quantified at the gauges, not assumed
+- [ ] Pipeline assertions: time order, value ranges, coverage, no NaN, datum labels
+- [ ] Gauge stations: sensor outages in storms detected and excluded explicitly (Fort Myers in Ian)
+
+## Solver
+
+- [x] Exact solutions: wet and dry dam breaks, Thacker's bowl, wind setup, inertial oscillation, inverse barometer, friction decay (`ref/tests`)
+- [x] Well balanced: a lake at rest stays still (float64 to 1e-12, float32 exactly)
+- [x] Mass conserved: closed basins in tests, and the real shelf grid under Helene for 66 h with wetting and drying (1.8e-10 relative)
+- [x] GPU matches the float64 reference on every test case, and on a full Helene run to the centimetre at every gauge
+- [ ] Convergence: grid (shelf 2.5 vs 1.25 km, bay 150 vs 100 m), time step (CFL 0.45 vs 0.3), forcing refresh (300 vs 60 s)
+- [ ] Open boundaries: no spurious reflection (wave leaving the domain)
+- [ ] Known limit documented: the cell against a wall keeps a small velocity under steady wind
+
+## Storm
+
+- [x] GPU forcing matches the reference within 0.1 Pa and 0.005% of peak stress
+- [x] Wind profile through NHC's radii; always decays outward (tests)
+- [x] Open-water wind checked against NDBC buoys and C-MAN stations (`validate/winds_buoys.py`): above 10 m/s the model is within about 15% (median ratio near 1.0; worst 0.60 at the C10 buoy in Milton, 1.33 at Venice in Milton). Harbour tide-station anemometers read 20-60% below the model (`validate/winds.py`), as expected for sheltered sensors: the storm's open-sea wind is not the main error
+- [ ] **Open: the drag ceiling chosen on Helene (0.0020) already binds at 19 m/s**, below where measurements show drag levelling off. Test a physically shaped drag law (rising to about 30 m/s, then levelling or falling), judged on Helene and the wind evidence only
+- [ ] **Open: Ian and Milton set-down about 30% too weak, on the Gulf side (Clearwater, Cedar Key) as well as in the bay.** Candidates: near-shore depth and resolution (convergence test), drag law, wind direction errors (station medians up to 20 deg)
+- [ ] Over-land wind reduction (land cover), which professional models include
+- [ ] Sensitivity: inflow angle, forward-motion share, boundary-layer factor
+
+## Nesting
+
+- [ ] Lake at rest across a nested boundary stays still
+- [ ] A wave crossing into the child matches the parent's own solution
+- [ ] Volume budget across the nested edge
+
+## Validation
+
+- [x] Scoring rules tested on synthetic gauges with known answers (`validate/tests/test_scoring.py`)
+- [ ] Python and TypeScript scoring agree (median definition fixed 2026-12-18; confirm on the refreshed runs)
+- [ ] Repeatability: the same run twice gives identical series (running)
+- [x] Tuning on Helene only; held-out storms run once; rule changes disclosed with the earlier run kept
+- [x] A fresh test set locked before further physics changes (`validate/LOCKED_TEST_SET.md`)
+- [ ] High-water marks (USGS STN) for inundation, with the still-water baseline
+- [ ] Initial water level from the observed pre-storm level for inundation runs
+
+## Engine runtime guards
+
+- [ ] Per batch: NaN count, minimum depth, maximum speed, CFL margin, volume drift; any violation stops the run with a message
+
+## Web
+
+- [x] WGSL derivative calls in uniform control flow (pipeline failed silently before)
+- [ ] Every number on screen traced to a model output or a cited source

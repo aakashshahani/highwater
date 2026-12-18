@@ -1,0 +1,362 @@
+{
+ "helene-2024": [
+  {
+   "id": "8726520",
+   "name": "St. Petersburg",
+   "n": 720,
+   "obs_peak": 22.2,
+   "model_peak": 25.612759188690582,
+   "bias_ms": 8.426584990217576,
+   "rmse_ms": 9.023405828647972,
+   "speed_ratio_strong": 1.5555296448556692,
+   "dir_bias_deg_strong": 8.58219522471984
+  },
+  {
+   "id": "8726724",
+   "name": "Clearwater Beach",
+   "n": 720,
+   "obs_peak": 24.9,
+   "model_peak": 27.87380883936874,
+   "bias_ms": 6.692415236910382,
+   "rmse_ms": 8.012793366146274,
+   "speed_ratio_strong": 1.1711299001108104,
+   "dir_bias_deg_strong": 20.824789268247798
+  },
+  {
+   "id": "8726607",
+   "name": "Old Port Tampa",
+   "n": 720,
+   "obs_peak": 21.4,
+   "model_peak": 25.326067264979947,
+   "bias_ms": 8.347102735171083,
+   "rmse_ms": 9.12260740501201,
+   "speed_ratio_strong": 1.4890538791969068,
+   "dir_bias_deg_strong": 17.78746341207099
+  },
+  {
+   "id": "8727520",
+   "name": "Cedar Key",
+   "n": 720,
+   "obs_peak": 28.7,
+   "model_peak": 36.14378841248421,
+   "bias_ms": 4.707822003473383,
+   "rmse_ms": 5.9612581298806075,
+   "speed_ratio_strong": 1.3279276902110255,
+   "dir_bias_deg_strong": 5.646023057833645
+  },
+  {
+   "id": "8725520",
+   "name": "Fort Myers",
+   "n": 708,
+   "obs_peak": 13.3,
+   "model_peak": 20.96816026781189,
+   "bias_ms": 10.69805439210746,
+   "rmse_ms": 10.98229981154364,
+   "speed_ratio_strong": 1.8432009637632303,
+   "dir_bias_deg_strong": 17.760358735133053
+  },
+  {
+   "id": "8728690",
+   "name": "Apalachicola",
+   "n": 718,
+   "obs_peak": 18.0,
+   "model_peak": 23.013680606796097,
+   "bias_ms": 8.289100178840908,
+   "rmse_ms": 8.73304818463416,
+   "speed_ratio_strong": 1.558370169727141,
+   "dir_bias_deg_strong": 25.871266067896443
+  },
+  {
+   "id": "8724580",
+   "name": "Key West",
+   "n": 720,
+   "obs_peak": 16.6,
+   "model_peak": 19.48683753857134,
+   "bias_ms": 6.282074872460217,
+   "rmse_ms": 6.741727373970813,
+   "speed_ratio_strong": 1.452748220140517,
+   "dir_bias_deg_strong": 7.63627239006513
+  },
+  {
+   "id": "8729840",
+   "name": "Pensacola",
+   "n": 718,
+   "obs_peak": 11.7,
+   "model_peak": 14.970253930890637,
+   "bias_ms": 7.198624125459717,
+   "rmse_ms": 7.879841802389096,
+   "speed_ratio_strong": 0.8154905434590454,
+   "dir_bias_deg_strong": 8.908371973529768
+  }
+ ],
+ "milton-2024": [
+  {
+   "id": "8726520",
+   "name": "St. Petersburg",
+   "n": 720,
+   "obs_peak": 24.9,
+   "model_peak": 39.076060101087556,
+   "bias_ms": 5.814324376162697,
+   "rmse_ms": 7.824522050463063,
+   "speed_ratio_strong": 1.4234239099777604,
+   "dir_bias_deg_strong": 48.5772215247319
+  },
+  {
+   "id": "8726724",
+   "name": "Clearwater Beach",
+   "n": 719,
+   "obs_peak": 33.4,
+   "model_peak": 29.191472241039698,
+   "bias_ms": 3.7888771736247873,
+   "rmse_ms": 4.830700533373038,
+   "speed_ratio_strong": 1.2791933080942255,
+   "dir_bias_deg_strong": 2.937165905767074
+  },
+  {
+   "id": "8726607",
+   "name": "Old Port Tampa",
+   "n": 720,
+   "obs_peak": 33.0,
+   "model_peak": 36.8106359842174,
+   "bias_ms": 6.000353788012368,
+   "rmse_ms": 7.085581205894513,
+   "speed_ratio_strong": 1.3937200674336434,
+   "dir_bias_deg_strong": -3.8632192850741944
+  },
+  {
+   "id": "8727520",
+   "name": "Cedar Key",
+   "n": 720,
+   "obs_peak": 14.4,
+   "model_peak": 22.678308508547907,
+   "bias_ms": 5.285416150265995,
+   "rmse_ms": 6.917704813942142,
+   "speed_ratio_strong": 1.6322596020439737,
+   "dir_bias_deg_strong": 34.93150516793793
+  },
+  {
+   "id": "8725520",
+   "name": "Fort Myers",
+   "n": 720,
+   "obs_peak": 21.4,
+   "model_peak": 24.35382314529761,
+   "bias_ms": 5.991179643545626,
+   "rmse_ms": 7.056266577313157,
+   "speed_ratio_strong": 1.5194568297210875,
+   "dir_bias_deg_strong": -19.319132341968213
+  },
+  {
+   "id": "8728690",
+   "name": "Apalachicola",
+   "n": 720,
+   "obs_peak": 13.6,
+   "model_peak": 17.302636848676737,
+   "bias_ms": 5.0007050790191405,
+   "rmse_ms": 5.279739930798381,
+   "speed_ratio_strong": 1.463578681099059,
+   "dir_bias_deg_strong": 5.965931674159833
+  },
+  {
+   "id": "8724580",
+   "name": "Key West",
+   "n": 720,
+   "obs_peak": 16.7,
+   "model_peak": 16.756344424697847,
+   "bias_ms": 2.6161794808607506,
+   "rmse_ms": 3.1919146893177675,
+   "speed_ratio_strong": 1.2639205356003713,
+   "dir_bias_deg_strong": -5.408222072219587
+  },
+  {
+   "id": "8729840",
+   "name": "Pensacola",
+   "n": 708,
+   "obs_peak": 5.0,
+   "model_peak": 14.416890000960583,
+   "bias_ms": 7.509992387257209,
+   "rmse_ms": 8.030600773684439,
+   "speed_ratio_strong": null,
+   "dir_bias_deg_strong": null
+  }
+ ],
+ "ian-2022": [
+  {
+   "id": "8726520",
+   "name": "St. Petersburg",
+   "n": 719,
+   "obs_peak": 18.9,
+   "model_peak": 25.86478411875666,
+   "bias_ms": 8.101794486785513,
+   "rmse_ms": 8.82832907268704,
+   "speed_ratio_strong": 1.587820484500142,
+   "dir_bias_deg_strong": 18.572756054234162
+  },
+  {
+   "id": "8726724",
+   "name": "Clearwater Beach",
+   "n": 713,
+   "obs_peak": 23.1,
+   "model_peak": 23.18226197139375,
+   "bias_ms": 5.283598939503822,
+   "rmse_ms": 6.064052088502224,
+   "speed_ratio_strong": 1.1875069161896956,
+   "dir_bias_deg_strong": -12.0327075391302
+  },
+  {
+   "id": "8726607",
+   "name": "Old Port Tampa",
+   "n": 720,
+   "obs_peak": 19.5,
+   "model_peak": 25.86324508740566,
+   "bias_ms": 7.358159059969964,
+   "rmse_ms": 7.736925483775915,
+   "speed_ratio_strong": 1.4108101196373009,
+   "dir_bias_deg_strong": -1.7657076515046128
+  },
+  {
+   "id": "8727520",
+   "name": "Cedar Key",
+   "n": 717,
+   "obs_peak": 11.6,
+   "model_peak": 19.219675222997086,
+   "bias_ms": 7.742696984506483,
+   "rmse_ms": 8.572598631679936,
+   "speed_ratio_strong": 1.6867364717331783,
+   "dir_bias_deg_strong": 25.287081686725855
+  },
+  {
+   "id": "8725520",
+   "name": "Fort Myers",
+   "n": 720,
+   "obs_peak": 25.7,
+   "model_peak": 59.797903333745396,
+   "bias_ms": 11.485170132582427,
+   "rmse_ms": 13.43688881215054,
+   "speed_ratio_strong": 1.9083401184514677,
+   "dir_bias_deg_strong": 1.1572405739910891
+  },
+  {
+   "id": "8728690",
+   "name": "Apalachicola",
+   "n": 720,
+   "obs_peak": 13.3,
+   "model_peak": 15.848401610471354,
+   "bias_ms": 4.105549849689791,
+   "rmse_ms": 4.515895659987354,
+   "speed_ratio_strong": 1.1248240533205227,
+   "dir_bias_deg_strong": 4.584910576994631
+  },
+  {
+   "id": "8724580",
+   "name": "Key West",
+   "n": 720,
+   "obs_peak": 20.1,
+   "model_peak": 24.312340180234713,
+   "bias_ms": 6.036254270333676,
+   "rmse_ms": 6.387841001331524,
+   "speed_ratio_strong": 1.4946705505188962,
+   "dir_bias_deg_strong": 0.5342443213340857
+  },
+  {
+   "id": "8729840",
+   "name": "Pensacola",
+   "n": 720,
+   "obs_peak": 9.4,
+   "model_peak": 13.456803393898687,
+   "bias_ms": 4.89330491242699,
+   "rmse_ms": 5.3844247155992475,
+   "speed_ratio_strong": null,
+   "dir_bias_deg_strong": null
+  }
+ ],
+ "idalia-2023": [
+  {
+   "id": "8726520",
+   "name": "St. Petersburg",
+   "n": 480,
+   "obs_peak": 16.7,
+   "model_peak": 18.492167332592313,
+   "bias_ms": 6.616299938237076,
+   "rmse_ms": 7.109816400297402,
+   "speed_ratio_strong": 1.3546731620096641,
+   "dir_bias_deg_strong": 0.4957884631306797
+  },
+  {
+   "id": "8726724",
+   "name": "Clearwater Beach",
+   "n": 473,
+   "obs_peak": 22.0,
+   "model_peak": 19.652510272774638,
+   "bias_ms": 4.590025622845461,
+   "rmse_ms": 6.10575356643396,
+   "speed_ratio_strong": 1.0147347124471338,
+   "dir_bias_deg_strong": 24.227669326647558
+  },
+  {
+   "id": "8726607",
+   "name": "Old Port Tampa",
+   "n": 480,
+   "obs_peak": 20.4,
+   "model_peak": 18.415188320078517,
+   "bias_ms": 6.073106358340312,
+   "rmse_ms": 7.070312541600354,
+   "speed_ratio_strong": 1.1475240682149466,
+   "dir_bias_deg_strong": 16.01259736099317
+  },
+  {
+   "id": "8727520",
+   "name": "Cedar Key",
+   "n": 480,
+   "obs_peak": 23.9,
+   "model_peak": 24.514848715247805,
+   "bias_ms": 2.8370866540468094,
+   "rmse_ms": 4.078981991955472,
+   "speed_ratio_strong": 1.0935128067755557,
+   "dir_bias_deg_strong": 13.569980196680802
+  },
+  {
+   "id": "8725520",
+   "name": "Fort Myers",
+   "n": 479,
+   "obs_peak": 10.3,
+   "model_peak": 15.646076119859183,
+   "bias_ms": 8.82527756122107,
+   "rmse_ms": 9.170170039859208,
+   "speed_ratio_strong": 1.1427875553777282,
+   "dir_bias_deg_strong": -17.1046127300653
+  },
+  {
+   "id": "8728690",
+   "name": "Apalachicola",
+   "n": 480,
+   "obs_peak": 15.3,
+   "model_peak": 16.945437599246535,
+   "bias_ms": 4.807780597173141,
+   "rmse_ms": 5.1747262986496745,
+   "speed_ratio_strong": 1.2710521518352362,
+   "dir_bias_deg_strong": 1.0441809367855512
+  },
+  {
+   "id": "8724580",
+   "name": "Key West",
+   "n": 480,
+   "obs_peak": 12.2,
+   "model_peak": 15.394559826092019,
+   "bias_ms": 5.412851550567635,
+   "rmse_ms": 5.836555390580347,
+   "speed_ratio_strong": 1.372571223908545,
+   "dir_bias_deg_strong": 0.7314288192650338
+  },
+  {
+   "id": "8729840",
+   "name": "Pensacola",
+   "n": 477,
+   "obs_peak": 7.9,
+   "model_peak": 8.822498020455752,
+   "bias_ms": 4.22949578033072,
+   "rmse_ms": 4.4660245696307275,
+   "speed_ratio_strong": null,
+   "dir_bias_deg_strong": null
+  }
+ ]
+}
