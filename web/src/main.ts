@@ -41,14 +41,22 @@ class Run {
   epoch0 = 0;
   duration = 0;
   t = 0;              // simulated seconds since epoch0
-  stepsShelf = 12;    // steps per frame, adapted from the GPU's time step
-  stepsBay = 16;
+  // Each frame runs `cycles` rounds of: shelf steps, edge sample, bay steps. A round moves
+  // both at most one sample interval (NEST_LEAD_S), so the step counts per round come from
+  // the grids' time steps, and the number of rounds from whether playback keeps up.
+  stepsShelf = 12;
+  stepsBay = 40;
+  cycles = 1;
+  private dtShelf = 0;    // last time step each grid took (a grid held at a limit reports 0)
+  private dtBay = 0;
 
   static async start(device: GPUDevice, shelf: Grid, bay: Grid, storm: StormAsset, id: string) {
     const r = new Run();
     const info = STORMS[id];
     r.epoch0 = Date.parse(info.start) / 1000;
     r.duration = Date.parse(info.end) / 1000 - r.epoch0;
+    // the nest samples every NEST_LEAD_S from the start; the bay's last sample must be the end
+    if (!(r.duration > 0) || r.duration % NEST_LEAD_S !== 0) throw new Error(`${id}: run length ${r.duration} s is not a whole number of ${NEST_LEAD_S} s`);
     const make = (g: Grid, bc: Record<string, 'eta' | 'wall' | 'radiate'>, nested = false) => Simulation.create(device, {
       nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z: g.z, manning: MANNING,
       coriolis: g.lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180)), bc, nested,
@@ -66,12 +74,14 @@ class Run {
     return r;
   }
 
-  /** Advance both grids toward time t inside one command buffer: shelf, edge sample, bay.
-   * Neither may get there this frame; the nest keeps the bay on the shelf's real clock. */
+  /** Advance both grids toward time t inside one command buffer. Neither may get there this
+   * frame; the nest keeps the bay on the shelf's real clock whatever happens. */
   encode(enc: GPUCommandEncoder, t: number) {
-    this.shelf.encodeUntil(enc, t, this.stepsShelf);
-    this.nest.encodeSample(enc);
-    this.bay.encodeUntil(enc, t, this.stepsBay);
+    for (let c = 0; c < this.cycles; c++) {
+      this.shelf.encodeUntil(enc, t, this.stepsShelf);
+      this.nest.encodeSample(enc);
+      this.bay.encodeUntil(enc, t, this.stepsBay);
+    }
     this.t = t;
   }
 
@@ -80,13 +90,14 @@ class Run {
     const [a, b] = await Promise.all([this.shelf.readControl(), this.bay.readControl()]);
     this.shelf.check(a);  // throws on any impossible state; the loop stops and says so
     this.bay.check(b);
-    const fit = (got: { t: number; dt: number }, steps: number) =>
-      got.t < target - 1 ? Math.min(steps * 2, 200) : Math.max(4, Math.ceil(steps * 0.9));
-    this.stepsShelf = fit(a, this.stepsShelf);
-    // the bay can only follow the shelf: enough steps to cover what the shelf does in a frame
-    // (its steps are finer), and no more, since steps held at the shelf's clock are wasted
-    if (a.dt > 0 && b.dt > 0) this.stepsBay = Math.min(400, Math.ceil((this.stepsShelf * a.dt) / b.dt * 1.2) + 2);
-    else this.stepsBay = fit(b, this.stepsBay);
+    if (a.dt > 0) this.dtShelf = a.dt;
+    if (b.dt > 0) this.dtBay = b.dt;
+    // enough steps for each grid to cover one sample interval per round (a few spare: the
+    // time step changes); steps beyond a limit do nothing but still cost a pass
+    if (this.dtShelf > 0) this.stepsShelf = Math.min(200, Math.ceil(NEST_LEAD_S / this.dtShelf * 1.1) + 1);
+    if (this.dtBay > 0) this.stepsBay = Math.min(400, Math.ceil(NEST_LEAD_S / this.dtBay * 1.1) + 1);
+    const behind = Math.min(a.t, b.t) < target - 1;
+    this.cycles = behind ? Math.min(this.cycles + 1, 12) : Math.max(1, this.cycles - 1);
     return { shelf: a, bay: b };
   }
 
