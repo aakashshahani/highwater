@@ -42,7 +42,12 @@ function loadGrid(name: string) {
   const blob = readFileSync(join(ROOT, 'data/out/web', `${name}.bin`));
   const all = new Float32Array(blob.buffer.slice(blob.byteOffset, blob.byteOffset + blob.byteLength));
   const n = meta.nx * meta.ny;
-  return { meta, n, z: all.subarray(0, n), lat: all.subarray(n, 2 * n), lon: all.subarray(2 * n, 3 * n) };
+  const layout: string[] = meta.layout ?? ['z', 'lat', 'lon'];
+  if (all.length !== layout.length * n) throw new Error(`${name}.bin: ${all.length} values, expected ${layout.length} layers of ${n}`);
+  if (layout.slice(0, 3).join() !== 'z,lat,lon') throw new Error(`${name}.json: layout ${layout} does not start z, lat, lon`);
+  // the model's inputs only (z, lat, lon); display layers such as night lights are not part of a run
+  const model = blob.subarray(0, 3 * n * 4);
+  return { meta, n, model, z: all.subarray(0, n), lat: all.subarray(n, 2 * n), lon: all.subarray(2 * n, 3 * n) };
 }
 type Grid = ReturnType<typeof loadGrid>;
 
@@ -190,7 +195,8 @@ const stamp = {
   settings: { manning: MANNING, ramp_s: RAMP_S, cd_cap: asset.params.cd_cap, drag_law: asset.params.drag_law ?? 'garratt_cap', quant_s: QUANT, cfl: CFL, chunk_s: CHUNK,
               parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH, forcing: FORCING },
   inputs: Object.fromEntries([
-    ...grids.map((g) => [`grid:${g.meta.name}`, fingerprint(`data/out/web/${g.meta.name}.bin`)]),
+    // z, lat, lon only: the same bytes as the whole file before display layers were added
+    ...grids.map((g) => [`grid:${g.meta.name}`, createHash('sha256').update(g.model).digest('hex').slice(0, 16)]),
     ['storm', fingerprint(`data/out/storms/${storm}.json`)],
     ...(FORCING === 'hrrr' ? [['forcing', fingerprint(`data/out/forcing/${storm}.bin`)]] : []),
     ['gauges', fingerprint(`data/out/gauges/${storm}.json`)],
