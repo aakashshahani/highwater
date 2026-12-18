@@ -146,6 +146,11 @@ export class StormForcing {
     }
   }
 
+  /** The GPU buffer holding the storm's current state (lat, lon first), for drawing it. */
+  get stateBuffer(): GPUBuffer {
+    return this.stateBuf;
+  }
+
   /** The storm as of the last forcing pass: centre, motion, intensity, size. */
   async readStormState() {
     const raw = await this.sim.read(this.stateBuf, 48);
