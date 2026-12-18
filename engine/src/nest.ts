@@ -16,20 +16,25 @@ export class Nest {
   private groups: Record<string, GPUBindGroup> = {};
   private nPoints = 0;
   private nEdge = 0;
-  private slotTimes: [number, number] = [0, 0];
-  private slot = 0;
+  private maxLead: number;
 
-  private constructor(device: GPUDevice, parent: Simulation, child: Simulation) {
+  private constructor(device: GPUDevice, parent: Simulation, child: Simulation, maxLead: number) {
     this.device = device;
     this.parent = parent;
     this.child = child;
+    this.maxLead = maxLead;
     this.uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
   /** Link a child grid to its parent. The child's edges must all be of kind "eta", and the
-   * child must be created with nested: true (two ghost layers of the parent's water). */
-  static async link(device: GPUDevice, parent: Simulation, pg: GridGeometry, child: Simulation, cg: GridGeometry) {
-    const n = new Nest(device, parent, child);
+   * child must be created with nested: true (two ghost layers of the parent's water).
+   * maxLead: how far (s) the parent may run past the newest sample before the child has
+   * caught up; a live view sets it so samples stay as close together as in a lockstep run. */
+  static async link(device: GPUDevice, parent: Simulation, pg: GridGeometry, child: Simulation, cg: GridGeometry,
+    opts: { maxLead?: number } = {}) {
+    const lead = opts.maxLead ?? Infinity;
+    if (!(lead > 0)) throw new Error(`maxLead must be positive (got ${lead})`);
+    const n = new Nest(device, parent, child, lead);
     await n.build(pg, cg);
     child.preStage.push((pass) => n.encodeApply(pass));
     return n;
@@ -72,6 +77,9 @@ export class Nest {
     const ptsBuf = storage(idx);
     const wtsBuf = storage(wts);
     const series = storage(2 * 3 * this.nPoints * 4);  // two time slots of eta, u, v
+    // sample times (none yet: far in the past), newest = slot 0, nothing pending
+    const none = new Uint32Array(new Float32Array([-3.0e38]).buffer)[0];
+    const slots = storage(new Uint32Array([none, none, 0, 0]));
 
     const module = this.device.createShaderModule({ code: NEST_WGSL });
     const info = await module.getCompilationInfo();
@@ -80,8 +88,10 @@ export class Nest {
     const P = this.parent.buffers;
     const C = this.child.buffers;
     const layout: Record<string, [number, GPUBuffer][]> = {
-      nest_sample: [[0, this.uniform], [1, P.U0], [2, P.S], [3, ptsBuf], [4, wtsBuf], [5, series]],
-      nest_apply: [[0, this.uniform], [5, series], [6, C.ctl], [7, C.BND]],
+      nest_decide: [[0, this.uniform], [6, C.ctl], [8, P.ctl], [9, slots]],
+      nest_sample: [[0, this.uniform], [1, P.U0], [2, P.S], [3, ptsBuf], [4, wtsBuf], [5, series], [9, slots]],
+      nest_commit: [[0, this.uniform], [8, P.ctl], [9, slots], [10, this.parent.LIM], [11, this.child.LIM]],
+      nest_apply: [[0, this.uniform], [5, series], [6, C.ctl], [7, C.BND], [9, slots]],
     };
     for (const [entryPoint, entries] of Object.entries(layout)) {
       const pipe = await this.device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });
@@ -91,40 +101,49 @@ export class Nest {
         entries: entries.map(([binding, buffer]) => ({ binding, resource: { buffer } })),
       });
     }
+    this.writeUniform(false);
   }
 
-  private writeUniform() {
+  // queue writes land before the next submit, so priming (force on) and everything after
+  // it (force off) each see their own value
+  private writeUniform(force: boolean) {
     const b = new ArrayBuffer(32);
     const u = new Uint32Array(b);
     const f = new Float32Array(b);
-    u[0] = this.nPoints; u[1] = this.slot; u[2] = this.nEdge;
-    f[4] = this.slotTimes[0]; f[5] = this.slotTimes[1];
+    u[0] = this.nPoints; u[1] = force ? 1 : 0; u[2] = this.nEdge;
+    f[4] = Number.isFinite(this.maxLead) ? this.maxLead : 3.0e38;
     this.device.queue.writeBuffer(this.uniform, 0, b);
   }
 
-  /** Record the parent's edge levels at time t (call after the parent reaches t). */
-  sample(t: number) {
+  /** Sample the parent's edge levels where the parent is now, if the child has caught up
+   * with the last sample (otherwise nothing changes, and the parent waits; see maxLead). */
+  sample() {
     const enc = this.device.createCommandEncoder();
-    this.encodeSample(enc, t);
+    this.encodeSample(enc);
     this.device.queue.submit([enc.finish()]);
   }
 
-  /** As sample(), recorded into an encoder (the parent's steps to t come first in it). */
-  encodeSample(enc: GPUCommandEncoder, t: number) {
-    this.slot = 1 - this.slot;
-    this.slotTimes[this.slot] = t;
-    this.writeUniform();
+  /** As sample(), recorded into an encoder (the parent's steps come before it). */
+  encodeSample(enc: GPUCommandEncoder) {
     const pass = enc.beginComputePass();
+    pass.setPipeline(this.pipes.nest_decide);
+    pass.setBindGroup(0, this.groups.nest_decide);
+    pass.dispatchWorkgroups(1);
     pass.setPipeline(this.pipes.nest_sample);
     pass.setBindGroup(0, this.groups.nest_sample);
     pass.dispatchWorkgroups(Math.ceil(this.nPoints / 64));
+    pass.setPipeline(this.pipes.nest_commit);
+    pass.setBindGroup(0, this.groups.nest_commit);
+    pass.dispatchWorkgroups(1);
     pass.end();
   }
 
-  /** Fill both slots with the parent's current levels (at the start of a run). */
-  prime(t: number) {
-    this.sample(t);
-    this.sample(t);
+  /** Fill both slots with the parent's levels where it is now (at the start of a run). */
+  prime() {
+    this.writeUniform(true);
+    this.sample();
+    this.sample();
+    this.writeUniform(false);
   }
 
   private encodeApply(pass: GPUComputePassEncoder) {

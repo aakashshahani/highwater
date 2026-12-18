@@ -54,6 +54,9 @@ fn finite(x: f32) -> bool { return (bitcast<u32>(x) & 0x7f800000u) != 0x7f800000
 // l = 0 for the ghost next to the edge, 1 for the one beyond it.
 @group(0) @binding(8) var<storage, read> BND: array<f32>;
 @group(0) @binding(9) var<storage, read_write> STATS: array<vec4f>; // max eta, time of max, first wet time, max speed
+// a time this grid may not step past, set on the GPU by a nest (+3e38 when free): a child
+// stops at its parent's latest sample, a parent at most a set lead beyond it
+@group(0) @binding(10) var<storage, read> LIM: array<f32>;
 
 // ------------------------------------------------------------------ cells and ghosts
 
@@ -520,7 +523,7 @@ fn clock() {
   atomicStore(&ctl.speed_bits, 0u);
   var dt = P.dt_max;
   if (s > 0.0) { dt = min(dt, P.cfl / s); }
-  dt = min(dt, P.t_end - ctl.t);
+  dt = min(dt, min(P.t_end, LIM[0]) - ctl.t);
   ctl.dt = max(dt, 0.0);
   ctl.t_stage = ctl.t;
 }

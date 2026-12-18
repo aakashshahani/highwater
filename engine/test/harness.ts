@@ -15,6 +15,7 @@ declare global {
     nestTest: (input: NestTestInput) => Promise<NestTestOutput>;
     benchSteps: (n: number, steps: number) => Promise<number>;
     concurrentReads: (n: number, reads: number) => Promise<{ wrong: number; errors: string[] }>;
+    nestGuard: () => Promise<{ before: number; after: number; stopped: string }>;
     griddedFields: (input: { meta: ForcingMeta; data: string; cell: { x0: number; y0: number; dx: number; nx: number; ny: number };
       epoch0: number; ramp: number; law: string; times: number[] }) => Promise<string[]>;
   }
@@ -37,8 +38,15 @@ export interface NestedInput { parent: GridInput; child: GridInput; asset: Storm
   /** analysed winds instead of the parametric storm: URLs of the forcing header and data */
   forcing?: { metaUrl: string; binUrl: string; dragLaw: string; cdCap: number } }
 export interface NestedOutput { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; childTMax: string; steps: [number, number]; ms: number }
-export interface NestTestInput { ratio: number; hump: number; tEnd: number; chunk: number; velocity?: boolean }
-export interface NestTestOutput { parentEta: string; childEta: string; childHu: string; pnx: number; cnx: number; cny: number; ci0: number; cj0: number }
+export interface NestTestInput {
+  ratio: number; hump: number; tEnd: number; chunk: number; velocity?: boolean;
+  /** step as a live view does instead of in lockstep chunks */
+  live?: { frame: number; parentSteps: number; childSteps: number; maxLead: number };
+}
+export interface NestTestOutput {
+  parentEta: string; childEta: string; childHu: string; pnx: number; cnx: number; cny: number; ci0: number; cj0: number;
+  childT: number; parentT: number; bad: number; frames: number;
+}
 export interface FixtureOutput { eta: string; hu: string; hv: string; t: number; steps: number; ms: number }
 
 const f32 = (s: string) => new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
@@ -163,7 +171,7 @@ window.runNested = async (input) => {
   }
   const geom = (g: GridInput) => ({ x0: g.x0, y0: g.y0, dx: g.dx, nx: g.nx, ny: g.ny });
   const nest = await Nest.link(device, P.sim, geom(input.parent), C.sim, geom(input.child));
-  nest.prime(0);
+  nest.prime();
   const times: number[] = [];
   const parentSeries: number[][] = input.parent.probes.map(() => []);
   const childSeries: number[][] = input.child.probes.map(() => []);
@@ -172,7 +180,7 @@ window.runNested = async (input) => {
   let nextOut = input.every;
   for (let t = input.chunk; t <= input.tEnd + 1e-6; t += input.chunk) {
     const a = await P.sim.runUntil(t, 'auto');
-    nest.sample(t);
+    nest.sample();
     const b = await C.sim.runUntil(t, 'auto');
     steps = [a.steps, b.steps];
     if (t >= nextOut - 1e-6) {
@@ -218,18 +226,40 @@ window.nestTest = async (input) => {
     ceta[j * cnx + i] = peta[(cj0 + Math.floor(j / r)) * pnx + ci0 + Math.floor(i / r)];
   }
   child.setState(ceta);
+  const live = input.live;
   const nest = await Nest.link(device, parent, { x0: 0, y0: 0, dx: pdx, nx: pnx, ny: pny },
-    child, { x0: ci0 * pdx, y0: cj0 * pdx, dx: cdx, nx: cnx, ny: cny });
-  nest.prime(0);
-  for (let t = input.chunk; t <= input.tEnd + 1e-6; t += input.chunk) {
-    await parent.runUntil(t, 'auto');
-    nest.sample(t);
-    await child.runUntil(t, 'auto');
+    child, { x0: ci0 * pdx, y0: cj0 * pdx, dx: cdx, nx: cnx, ny: cny }, { maxLead: live?.maxLead });
+  nest.prime();
+  let frames = 0;
+  if (live) {
+    // as the web app does: each frame asks for a time far ahead with a few steps each, so
+    // the grids lag the request and each other; the nest must keep the child honest
+    let target = 0;
+    for (;;) {
+      target = Math.min(input.tEnd, target + live.frame);
+      const enc = device.createCommandEncoder();
+      parent.encodeUntil(enc, target, live.parentSteps);
+      nest.encodeSample(enc);
+      child.encodeUntil(enc, target, live.childSteps);
+      device.queue.submit([enc.finish()]);
+      frames++;
+      if (frames % 10 === 0 && (await child.readControl()).t >= input.tEnd - 1e-3) break;
+      if (frames > 1e5) throw new Error('live nesting never reached the end');
+    }
+  } else {
+    for (let t = input.chunk; t <= input.tEnd + 1e-6; t += input.chunk) {
+      await parent.runUntil(t, 'auto');
+      nest.sample();
+      await child.runUntil(t, 'auto');
+    }
   }
   const p = await parent.readState();
   const c = await child.readState();
+  const cc = await child.readControl();
+  const pc = await parent.readControl();
   for (const x of [nest, parent, child]) x.destroy();
-  return { parentEta: b64(p.eta), childEta: b64(c.eta), childHu: b64(c.hu), pnx, cnx, cny, ci0, cj0 };
+  return { parentEta: b64(p.eta), childEta: b64(c.eta), childHu: b64(c.hu), pnx, cnx, cny, ci0, cj0,
+    childT: cc.t, parentT: pc.t, bad: cc.bad + pc.bad, frames };
 };
 
 // Gridded forcing only (no flow): F at each requested run time.
@@ -297,6 +327,26 @@ window.concurrentReads = async (n: number, reads: number) => {
   }
   sim.destroy();
   return { wrong, errors };
+};
+
+// A child whose clock is outside the parent's two samples is reading its edge from the
+// wrong time: the nest must count that as unhealthy.
+window.nestGuard = async () => {
+  const z = new Float32Array(20 * 20).fill(-10);
+  const parent = await Simulation.create(device, { nx: 20, ny: 20, dx: 100, dy: 100, z });
+  const child = await Simulation.create(device, { nx: 30, ny: 30, dx: 33.3333, dy: 33.3333, z: new Float32Array(900).fill(-10),
+    bc: { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, nested: true });
+  const nest = await Nest.link(device, parent, { x0: 0, y0: 0, dx: 100, nx: 20, ny: 20 },
+    child, { x0: 500, y0: 500, dx: 33.3333, nx: 30, ny: 30 });
+  nest.prime();
+  await child.runUntil(10, 4);   // held at the parent's time (0): fine
+  const before = (await child.readControl()).bad;
+  child.setState(new Float32Array(900), undefined, undefined, 100);   // now 100 s past both samples
+  let stopped = '';
+  try { await child.runUntil(200, 2); } catch (e) { stopped = String(e); }   // runUntil checks health
+  const after = (await child.readControl()).bad;
+  for (const x of [nest, parent, child]) x.destroy();
+  return { before, after, stopped };
 };
 
 window.harnessReady = true;

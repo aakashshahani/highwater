@@ -2,6 +2,7 @@
 // crosses into the child matches what the parent computes for the same water.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Harness, openHarness } from './browser';
+import type { NestTestInput, NestTestOutput } from './harness';
 
 const f32 = (s: string) => {
   const b = Buffer.from(s, 'base64');
@@ -12,10 +13,7 @@ let harness: Harness;
 beforeAll(async () => { harness = await openHarness(); }, 120_000);
 afterAll(async () => { await harness?.close(); });
 
-const run = (input: { ratio: number; hump: number; tEnd: number; chunk: number; velocity?: boolean }) =>
-  harness.page.evaluate((x) => window.nestTest(x), input as never) as Promise<{
-    parentEta: string; childEta: string; childHu: string; pnx: number; cnx: number; cny: number; ci0: number; cj0: number;
-  }>;
+const run = (input: NestTestInput) => harness.page.evaluate((x) => window.nestTest(x), input as never) as Promise<NestTestOutput>;
 
 /** The child's surface averaged back onto the parent cells it covers. */
 function coarsen(o: Awaited<ReturnType<typeof run>>, ratio: number) {
@@ -66,5 +64,32 @@ describe('nesting', () => {
     const e = await waveError(3, 5);
     console.log(`3x finer: ${(100 * e).toFixed(2)}% of the wave`);
     expect(e).toBeLessThan(0.12);
+  });
+
+  it("in a live view (step caps, the request racing ahead) the child follows the parent's real clock", async () => {
+    // lockstep: both grids to each mark in turn, as the validated hindcasts run. Live: every
+    // frame asks for 200 s more with only 2 parent and 3 child steps, so both lag the request
+    // and the child lags the parent; samples must still be taken at the same parent times
+    // and used at the same child times, giving the same answer to the last bit.
+    for (const chunk of [5, 1]) {
+      const base = { ratio: 3, hump: 0.5, tEnd: 400, chunk };
+      const lock = await run(base);
+      const live = await run({ ...base, live: { frame: 200, parentSteps: 2, childSteps: 3, maxLead: chunk } });
+      expect(live.bad).toBe(0);
+      expect(live.childT).toBeCloseTo(400, 3);
+      expect(live.parentT).toBeCloseTo(400, 3);
+      expect(live.frames).toBeGreaterThan(20);   // held back: unhindered it would finish in 2 frames
+      const a = f32(lock.childEta), b = f32(live.childEta);
+      const peak = a.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+      expect(peak).toBeGreaterThan(0.02);
+      expect(a.every((x, k) => x === b[k])).toBe(true);
+    }
+  });
+
+  it('flags a child whose clock is outside its two samples (edge from the wrong time)', async () => {
+    const g = await harness.page.evaluate(() => window.nestGuard());
+    expect(g.before).toBe(0);
+    expect(g.after).toBeGreaterThan(0);
+    expect(g.stopped).toMatch(/unhealthy/);
   });
 });

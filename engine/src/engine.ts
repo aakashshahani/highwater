@@ -73,6 +73,8 @@ export class Simulation {
   private FY: GPUBuffer;
   readonly BND: GPUBuffer;
   private STATS: GPUBuffer;
+  /** time limit set on the GPU (see swe.wgsl LIM); +3e38 unless a nest sets it */
+  readonly LIM: GPUBuffer;
   private pipes: Record<string, GPUComputePipeline> = {};
   private groups: Record<string, GPUBindGroup> = {};
   private flags = { friction: 0, wind: 0, pressure: 0, coriolis: 0 };
@@ -104,6 +106,8 @@ export class Simulation {
     this.FY = buf(spec.nx * (spec.ny + 1) * 16);
     this.BND = buf(6 * (2 * spec.ny + 2 * spec.nx) * 4);  // up to eta, u, v x two ghost layers
     this.STATS = buf(n * 16);
+    this.LIM = buf(16);
+    device.queue.writeBuffer(this.LIM, 0, new Float32Array([3.0e38, 0, 0, 0]));
 
     const s = new Float32Array(n * 4);
     const field = (v: Float32Array | number | undefined, k: number) => (typeof v === 'number' ? v : v ? v[k] : 0);
@@ -130,14 +134,14 @@ export class Simulation {
     this.pipes = await pipelinesFor(this.device);
     const all: [number, GPUBuffer][] = [
       [1, this.ctl], [2, this.U0], [3, this.U1], [4, this.S], [5, this.F],
-      [6, this.FX], [7, this.FY], [8, this.BND], [9, this.STATS],
+      [6, this.FX], [7, this.FY], [8, this.BND], [9, this.STATS], [10, this.LIM],
     ];
     // which bindings each entry point uses (auto layouts only include those)
     const uses: Record<string, number[]> = {
       flux_x: [2, 3, 4, 8], flux_y: [2, 3, 4, 8],
       update1: [1, 2, 3, 4, 5, 6, 7, 8], update2: [1, 2, 3, 4, 5, 6, 7, 8],
       stage1: [1, 2, 3, 4, 5, 8], stage2: [1, 2, 3, 4, 5, 8],
-      speed: [1, 2, 4], clock: [1], stage_time: [1], advance: [1], stats: [1, 2, 4, 9],
+      speed: [1, 2, 4], clock: [1, 10], stage_time: [1], advance: [1], stats: [1, 2, 4, 9],
     };
     for (const [name, pipe] of Object.entries(this.pipes)) {
       for (const stage of [0, 1]) {
@@ -362,6 +366,6 @@ export class Simulation {
   destroy() {
     this.destroyed = true;
     for (const list of this.staging.values()) for (const b of list) b.destroy();
-    for (const b of [this.params, this.paramsStage, this.ctl, this.U0, this.U1, this.S, this.F, this.FX, this.FY, this.BND, this.STATS]) b.destroy();
+    for (const b of [this.params, this.paramsStage, this.ctl, this.U0, this.U1, this.S, this.F, this.FX, this.FY, this.BND, this.STATS, this.LIM]) b.destroy();
   }
 }
