@@ -1,0 +1,172 @@
+/// <reference types="@webgpu/types" />
+// Draws each simulation grid's terrain and water from its GPU buffers.
+import SURFACE_WGSL from './surface.wgsl?raw';
+import { type Mat4 } from './math';
+
+export interface DrawGrid {
+  nx: number;
+  ny: number;
+  dx: number;
+  originX: number;   // cell (0,0) corner relative to the world centre, metres
+  originY: number;
+  S: GPUBuffer;
+  U0: GPUBuffer;
+  STATS: GPUBuffer;
+  hole?: [number, number, number, number]; // world rect drawn by a finer grid
+}
+
+interface GridDraw {
+  grid: DrawGrid;
+  index: GPUBuffer;
+  indexCount: number;
+  uniforms: [GPUBuffer, GPUBuffer];   // terrain, water
+  groups: [GPUBindGroup, GPUBindGroup];
+}
+
+export interface FrameStyle {
+  viewProj: Mat4;
+  verticalScale: number;
+  surgeReference: number;
+  exposure: number;
+  time: number;
+  showMax: boolean;
+}
+
+export class Renderer {
+  readonly device: GPUDevice;
+  readonly context: GPUCanvasContext;
+  readonly format: GPUTextureFormat;
+  private canvas: HTMLCanvasElement;
+  private terrainPipe!: GPURenderPipeline;
+  private waterPipe!: GPURenderPipeline;
+  private draws: GridDraw[] = [];
+  private depth?: GPUTexture;
+  private msaa?: GPUTexture;
+  private sampleCount = 4;
+
+  constructor(device: GPUDevice, canvas: HTMLCanvasElement) {
+    this.device = device;
+    this.canvas = canvas;
+    this.context = canvas.getContext('webgpu')!;
+    this.format = navigator.gpu.getPreferredCanvasFormat();
+    this.context.configure({ device, format: this.format, alphaMode: 'opaque' });
+    const module = device.createShaderModule({ code: SURFACE_WGSL });
+    const common = {
+      layout: 'auto' as const,
+      vertex: { module, entryPoint: 'vs' },
+      primitive: { topology: 'triangle-list' as const, cullMode: 'none' as const },
+      multisample: { count: this.sampleCount },
+    };
+    this.terrainPipe = device.createRenderPipeline({
+      ...common,
+      fragment: { module, entryPoint: 'fs_terrain', targets: [{ format: this.format }] },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+    });
+    this.waterPipe = device.createRenderPipeline({
+      ...common,
+      fragment: {
+        module, entryPoint: 'fs_water',
+        targets: [{
+          format: this.format,
+          blend: {
+            color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+            alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+          },
+        }],
+      },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' },
+    });
+  }
+
+  clearGrids() {
+    for (const d of this.draws) {
+      d.index.destroy();
+      d.uniforms.forEach((u) => u.destroy());
+    }
+    this.draws = [];
+  }
+
+  addGrid(grid: DrawGrid) {
+    const { nx, ny } = grid;
+    const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
+    let p = 0;
+    for (let j = 0; j < ny - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+        idx[p++] = a; idx[p++] = b; idx[p++] = d;
+        idx[p++] = a; idx[p++] = d; idx[p++] = c;
+      }
+    }
+    const index = this.device.createBuffer({ size: idx.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+    this.device.queue.writeBuffer(index, 0, idx);
+    const uniforms = [0, 1].map(() => this.device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })) as [GPUBuffer, GPUBuffer];
+    const groups = [this.terrainPipe, this.waterPipe].map((pipe, k) => this.device.createBindGroup({
+      layout: pipe.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: uniforms[k] } },
+        { binding: 1, resource: { buffer: grid.S } },
+        { binding: 2, resource: { buffer: grid.U0 } },
+        { binding: 3, resource: { buffer: grid.STATS } },
+      ],
+    })) as [GPUBindGroup, GPUBindGroup];
+    this.draws.push({ grid, index, indexCount: idx.length, uniforms, groups });
+  }
+
+  private resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h || !this.depth) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+      this.depth?.destroy();
+      this.msaa?.destroy();
+      this.depth = this.device.createTexture({ size: [w, h], format: 'depth24plus', sampleCount: this.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      this.msaa = this.device.createTexture({ size: [w, h], format: this.format, sampleCount: this.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    }
+  }
+
+  get aspect() {
+    return this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight);
+  }
+
+  render(style: FrameStyle, encoder: GPUCommandEncoder) {
+    this.resize();
+    const light = normalize([-0.5, 0.6, 0.62]);
+    for (const d of this.draws) {
+      for (const kind of [0, 1]) {
+        const b = new ArrayBuffer(160);
+        const f = new Float32Array(b);
+        const u = new Uint32Array(b);
+        f.set(style.viewProj, 0);
+        f.set([d.grid.originX, d.grid.originY, d.grid.dx, style.verticalScale], 16);
+        u.set([d.grid.nx, d.grid.ny, kind, style.showMax ? 1 : 0], 20);
+        f.set(d.grid.hole ?? [1e12, 1e12, -1e12, -1e12], 24);
+        f.set([light[0], light[1], light[2], 0.38], 28);
+        f.set([style.time, style.surgeReference, style.exposure, 0], 32);
+        this.device.queue.writeBuffer(d.uniforms[kind], 0, b);
+      }
+    }
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: this.msaa!.createView(), resolveTarget: this.context.getCurrentTexture().createView(),
+        clearValue: { r: 0.012, g: 0.016, b: 0.028, a: 1 }, loadOp: 'clear', storeOp: 'discard',
+      }],
+      depthStencilAttachment: { view: this.depth!.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+    });
+    for (const [pipe, kind] of [[this.terrainPipe, 0], [this.waterPipe, 1]] as const) {
+      pass.setPipeline(pipe);
+      for (const d of this.draws) {
+        pass.setBindGroup(0, d.groups[kind]);
+        pass.setIndexBuffer(d.index, 'uint32');
+        pass.drawIndexed(d.indexCount);
+      }
+    }
+    pass.end();
+  }
+}
+
+function normalize(v: number[]) {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return v.map((x) => x / l);
+}

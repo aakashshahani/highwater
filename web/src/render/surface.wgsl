@@ -1,0 +1,132 @@
+// Terrain and water drawn straight from a simulation grid's GPU buffers.
+// One vertex per cell centre; the index buffer makes two triangles per 2x2 block.
+//
+// Look: cartographic night. Dark land with hill shading and 1 m contours (Florida
+// is low, and the contours show how low); the sea shaded by depth; the surge
+// glowing from cyan to white as it rises; land under water in teal.
+
+struct View {
+  view_proj: mat4x4f,
+  origin: vec4f,      // grid's cell (0,0) corner relative to the world centre (x, y), dx, vertical scale
+  dims: vec4u,        // nx, ny, draw kind (0 terrain, 1 water), mode (0 now, 1 max)
+  hole: vec4f,        // world rect covered by a finer grid (x0, y0, x1, y1); skip it
+  light: vec4f,       // direction to the light (xyz), ambient
+  style: vec4f,       // time, surge reference level, exposure, -
+};
+
+@group(0) @binding(0) var<uniform> V: View;
+@group(0) @binding(1) var<storage, read> S: array<vec4f>;      // z, manning, f, -
+@group(0) @binding(2) var<storage, read> U: array<vec4f>;      // eta, hu, hv, -
+@group(0) @binding(3) var<storage, read> STATS: array<vec4f>;  // max eta, t of max, first wet, max speed
+
+struct Out {
+  @builtin(position) clip: vec4f,
+  @location(0) world: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) depth: f32,     // water depth (m)
+  @location(3) ground: f32,    // bed elevation (m)
+  @location(4) surface: f32,   // water surface (m)
+};
+
+fn cell_index(i: i32, j: i32) -> u32 {
+  let ii = clamp(i, 0, i32(V.dims.x) - 1);
+  let jj = clamp(j, 0, i32(V.dims.y) - 1);
+  return u32(jj) * V.dims.x + u32(ii);
+}
+
+fn eta_at(k: u32) -> f32 {
+  if (V.dims.w == 1u) { return max(STATS[k].x, S[k].x); }
+  return U[k].x;
+}
+
+// What height a vertex sits at: the ground, or the water surface (sunk under the
+// ground where the cell is dry, so dry water never shows).
+fn height(kind: u32, k: u32) -> f32 {
+  let z = S[k].x;
+  let eta = eta_at(k);
+  if (kind == 0u) {
+    // the sea floor is pressed flat (depth is shown by colour, not relief)
+    return select(-2.0 - 2.0 * log(1.0 - z), z, z > -2.0);
+  }
+  return select(z - 1.0, eta, eta - z > 0.02);
+}
+
+@vertex
+fn vs(@builtin(vertex_index) vi: u32) -> Out {
+  let nx = V.dims.x;
+  let i = i32(vi % nx);
+  let j = i32(vi / nx);
+  let k = vi;
+  let kind = V.dims.z;
+  let dx = V.origin.z;
+  let zs = V.origin.w;
+  let hgt = height(kind, k);
+  // normal from neighbouring heights
+  let hl = height(kind, cell_index(i - 1, j));
+  let hr = height(kind, cell_index(i + 1, j));
+  let hd = height(kind, cell_index(i, j - 1));
+  let hu = height(kind, cell_index(i, j + 1));
+  let n = normalize(vec3f(-(hr - hl) * zs / (2.0 * dx), -(hu - hd) * zs / (2.0 * dx), 1.0));
+  let world = vec3f(V.origin.x + (f32(i) + 0.5) * dx, V.origin.y + (f32(j) + 0.5) * dx, hgt * zs);
+  var o: Out;
+  o.clip = V.view_proj * vec4f(world, 1.0);
+  o.world = world;
+  o.normal = n;
+  let z = S[k].x;
+  let eta = eta_at(k);
+  o.depth = max(eta - z, 0.0);
+  o.ground = z;
+  o.surface = eta;
+  return o;
+}
+
+fn in_hole(p: vec2f) -> bool {
+  return p.x > V.hole.x && p.x < V.hole.z && p.y > V.hole.y && p.y < V.hole.w;
+}
+
+@fragment
+fn fs_terrain(o: Out) -> @location(0) vec4f {
+  if (in_hole(o.world.xy)) { discard; }
+  let lambert = max(dot(normalize(o.normal), V.light.xyz), 0.0);
+  let shade = V.light.w + (1.0 - V.light.w) * lambert;
+  let z = o.ground;
+  // night land: near-black lowlands lifting to slate on the ridges
+  var c = mix(vec3f(0.050, 0.060, 0.075), vec3f(0.17, 0.18, 0.20), smoothstep(0.0, 25.0, z));
+  // sea floor under the water (seen only through very shallow water)
+  if (z < 0.0) { c = vec3f(0.03, 0.05, 0.08); }
+  c = c * shade;
+  // 1 m contours on low land, fading out above 10 m
+  if (z > 0.0 && z < 10.0) {
+    let f = abs(fract(z + 0.5) - 0.5) / max(fwidth(z), 1e-4);
+    let line = 1.0 - clamp(f, 0.0, 1.0);
+    c = mix(c, vec3f(0.30, 0.34, 0.40), 0.55 * line * (1.0 - z / 10.0));
+  }
+  return vec4f(c, 1.0);
+}
+
+@fragment
+fn fs_water(o: Out) -> @location(0) vec4f {
+  if (in_hole(o.world.xy) || o.depth <= 0.02) { discard; }
+  let h = o.depth;
+  let surge = o.surface - V.style.y;
+  let n = normalize(o.normal);
+  // sea by depth: deep Gulf navy to shelf blue
+  var c = mix(vec3f(0.035, 0.11, 0.20), vec3f(0.010, 0.028, 0.065), 1.0 - exp(-h / 25.0));
+  var alpha = clamp(h / 1.5, 0.55, 0.97);
+  // surge: cyan glowing to white as the sea rises above its normal level
+  let rise = clamp(surge / 3.0, 0.0, 1.0);
+  let glow = mix(vec3f(0.10, 0.55, 0.95), vec3f(0.90, 0.98, 1.0), rise * rise);
+  c = mix(c, glow, smoothstep(0.15, 0.9, surge) * (0.35 + 0.65 * rise));
+  // the sea pulled away (blowout): a cold violet tint
+  c = mix(c, vec3f(0.10, 0.06, 0.22), smoothstep(0.1, 1.5, -surge) * 0.8);
+  // ground that is normally dry, now under water
+  if (o.ground > 0.05) {
+    let flood = clamp(h / 1.5, 0.0, 1.0);
+    c = mix(vec3f(0.05, 0.55, 0.55), vec3f(0.55, 1.0, 0.95), flood);
+    alpha = clamp(0.35 + h, 0.35, 0.95);
+  }
+  // a little sky in the surface
+  let fres = pow(1.0 - max(n.z, 0.0), 3.0);
+  c = c + fres * vec3f(0.08, 0.10, 0.14);
+  return vec4f(c * V.style.z, alpha);
+}
