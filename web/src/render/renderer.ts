@@ -43,6 +43,8 @@ export interface FrameStyle {
   eye: [number, number, number];
   /** direction to the moon (east, north, up) and its lit fraction; below the horizon: no moonlight */
   moon: { direction: [number, number, number]; illuminated: number };
+  /** strength of the 50 m and 100 m depth lines on the sea (0 = none) */
+  depthLines?: number;
 }
 
 export class Renderer {
@@ -173,7 +175,7 @@ export class Renderer {
         f.set(d.grid.hole ?? [1e12, 1e12, -1e12, -1e12], 24);
         f.set([light[0], light[1], light[2], 0.38], 28);
         f.set([style.time, style.surgeReference, style.exposure, style.contextDim ?? 0], 32);
-        f.set([...style.eye, 0], 36);
+        f.set([...style.eye, style.depthLines ?? 0], 36);
         f.set([...style.moon.direction, style.moon.illuminated], 40);
         const p = d.grid.parent;
         f.set(p ? [p.originX, p.originY, p.dx, 1] : [0, 0, 1, 0], 44);

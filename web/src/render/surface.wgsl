@@ -16,7 +16,7 @@ struct View {
   hole: vec4f,        // world rect covered by a finer grid (x0, y0, x1, y1); skip it
   light: vec4f,       // direction to the light (xyz), ambient
   style: vec4f,       // time, surge reference level, exposure, context dimming (outer grid when zoomed in)
-  eye: vec4f,         // camera position (world, heights stretched as drawn)
+  eye: vec4f,         // camera position (world, heights stretched as drawn); w: depth lines (0..1)
   moon: vec4f,        // direction to the moon (east, north, up), lit fraction of its disc
   parent: vec4f,      // grid this one is nested in: its cell (0,0) corner (world x, y), dx, 1 if there is one
   pdims: vec4u,       // that grid's nx, ny
@@ -257,6 +257,7 @@ fn dim_at(rim: f32) -> f32 {
 fn fs_water(o: Out) -> @location(0) vec4f {
   // derivatives must come before any discard (uniform control flow)
   let footprint = max(fwidth(o.world.x), fwidth(o.world.y));
+  let gw = max(fwidth(o.ground), 1e-3);
   if (in_hole(o.world.xy) || o.depth <= 0.02) { discard; }
   let h = o.depth;
   let surge = o.surface - V.style.y;
@@ -280,6 +281,12 @@ fn fs_water(o: Out) -> @location(0) vec4f {
   // a little sky in the surface
   let fres = pow(1.0 - max(n.z, 0.0), 3.0);
   c = c + fres * vec3f(0.08, 0.10, 0.14);
+  // where the sea floor is 50 m and 100 m deep (the model's own bed), when the story asks
+  if (V.eye.w > 0.0 && o.ground < -20.0) {
+    let d = -o.ground;
+    let line = max(1.0 - clamp(abs(d - 50.0) / (1.3 * gw), 0.0, 1.0), 1.0 - clamp(abs(d - 100.0) / (1.3 * gw), 0.0, 1.0));
+    c = mix(c, vec3f(0.95, 0.86, 0.60), 0.85 * V.eye.w * line);
+  }
   // whitecaps where the model's wind is strong enough to break waves (open water only)
   let foam = whitecaps(o.wind, o.world.xy, footprint, V.style.x) * smoothstep(0.5, 3.0, h);
   c = mix(c, vec3f(0.62, 0.70, 0.78), 0.55 * foam);

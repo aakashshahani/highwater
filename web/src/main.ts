@@ -237,6 +237,7 @@ async function main() {
     const model = new Map<string, number>();
     let reading = false;
     let lastShow = 0;
+    let depthLines = 0;
     if (storyMode) {
       document.body.classList.add('story-mode');
       const data = await loadJSON<StoryData>(`story/${id}.json`);
@@ -255,6 +256,7 @@ async function main() {
       last = now;
       if (story) {
         const f = story.frame(renderer.aspect);
+        depthLines = f.depthLines;
         camera.flyTo(f.camera);
         target = Math.min(run.duration, Math.max(target, f.hour * 3600));
         if (now - lastShow > 250) {
@@ -281,7 +283,7 @@ async function main() {
       wind?.update(enc, viewProj, view.distance / 5000, view.distance * 0.0005);
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
-        surgeReference: 0, exposure: 1, time: target, showMax: false, eye: view.eye,
+        surgeReference: 0, exposure: 1, time: target, showMax: false, eye: view.eye, depthLines,
         moon: MOON,
         // zoomed in on the bay, the coarse Gulf grid around it dims to context
         contextDim: 0.45 * Math.min(1, Math.max(0, (400_000 - view.distance) / 250_000)),

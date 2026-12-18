@@ -25,6 +25,7 @@ interface Chapter {
   hours: [number, number];                    // the model hour asked for at the start and end
   camera: (u: number) => CameraState;         // u: 0..1 through the chapter
   html: (now: StoryNow) => string;            // the card, with live numbers
+  depthLines?: (u: number) => number;         // 50 m / 100 m lines on the sea, 0..1
 }
 
 const fmt = (v: number | undefined, d = 2) => (v === undefined || !Number.isFinite(v) ? '–' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`);
@@ -92,11 +93,13 @@ export function helene(data: StoryData, at: (lat: number, lon: number) => [numbe
     },
     {
       id: 'shelf', hours: [47, 49],
+      depthLines: (u) => Math.min(1, u / 0.15) * Math.min(1, (1 - u) / 0.15),
       camera: (u) => mix({ x: -120000, y: -60000, distance: 420000, pitch: 1.0, yaw: 0.7 },
         { x: -60000, y: -20000, distance: 300000, pitch: 1.05, yaw: 0.45 }, ease(u)),
       html: () => `
         <h2>Why this coast floods</h2>
-        <p>West of Tampa Bay the sea is only 50 m deep 115 km out, and 100 m deep 170 km out.</p>
+        <p>West of Tampa Bay the sea is only 50 m deep 115 km out, and 100 m deep 170 km out.
+          The lines on the sea mark those two depths.</p>
         <p>How high wind can pile water against a coast grows with the distance it blows over and
           shrinks with the depth. This coast has a great deal of the first and little of the second.</p>
         <p class="fine">Distances measured on the model's sea floor (NOAA ETOPO 2022, 2.5 km cells), due west of the bay's mouth.</p>`,
@@ -150,7 +153,7 @@ export class Story {
   /** The camera and the model hour this scroll position asks for. On a tall, narrow screen
    * the camera pulls back to keep the width in view and the subject sits in the upper half
    * (the card covers the lower). */
-  frame(aspect: number): { camera: CameraState; hour: number } {
+  frame(aspect: number): { camera: CameraState; hour: number; depthLines: number } {
     const { k, u } = this.where();
     const c = this.chapters[k];
     this.asked = Math.max(this.asked, lerp(c.hours[0], c.hours[1], u));
@@ -161,7 +164,7 @@ export class Story {
       cam.x -= Math.sin(cam.yaw) * 0.22 * cam.distance * Math.sin(cam.pitch);
       cam.y -= Math.cos(cam.yaw) * 0.22 * cam.distance * Math.sin(cam.pitch);
     }
-    return { camera: cam, hour: this.asked };
+    return { camera: cam, hour: this.asked, depthLines: c.depthLines?.(u) ?? 0 };
   }
 
   /** Refresh the cards' live numbers, and say when the model is behind the scroll. */
