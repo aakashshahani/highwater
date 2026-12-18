@@ -46,6 +46,7 @@ named. Open items are listed as open, never left out.
 - [x] Found by that test: with one ghost layer the scheme fell to first order at the edge (15% error); nested edges now get two ghost layers of the parent's level and current
 - [x] Found by a probe of the live web view: the site sampled the Gulf grid for the bay labelled with the time it *asked for*, but when playback outruns the GPU the grids lag the request (measured: bay 0.2-0.5 h behind the Gulf grid), so the bay's edge could come from the wrong time. The nest now stamps each sample with the parent's own GPU clock, the child cannot step past the newest sample nor the parent run more than one sample interval beyond it (limits set on the GPU), and a stage outside the two samples stops the run. A live view held back by step caps matches lockstep bit for bit (`engine/test/nest.test.ts`); the validated lockstep runs are unchanged (Helene gauges 1.2e-6 m, max-surface field 4e-6 m, same step counts)
 - [ ] Volume budget across the nested edge
+- [ ] A wet cell on a nested edge where the parent has no water (a pond against the bay grid's land edge) drains into the edge as into a drain: the ghost is set far below ground there. Seen at one 0.44 m pond on the east edge in Milton (its highest water -0.014 m). Physically that edge is land and should hold water like a wall; changing it changes validated runs, so it waits for the next physics pass with the volume budget above
 
 ## Validation
 
@@ -64,7 +65,10 @@ named. Open items are listed as open, never left out.
 - [x] Found by that test: GPU max() turns NaN into the other operand, so a NaN surface used to become dry ground silently; now caught before the clamp
 - [x] Host inputs checked: state sizes, finite boundary levels
 - [x] The web app runs the same check every few frames and shows the error instead of drawing nonsense
-- [x] Concurrent GPU reads of the same size used to share one staging buffer: the second failed ('map pending') and stopped the app. Each read in flight now gets its own buffer (test fires 12 at once; fails on the old code)
+- [x] Found by Milton's web parity: a grid held at a time limit still ran its statistics pass, recording its starting state as a highest water (one cell, 14 mm). Statistics now update only after a step that advances time; lockstep runs unchanged (Helene 1.2e-6 m, same steps); web parity now Helene 0.004 mm, Milton 0.019 mm
+- [ ] Volume budget across the nested edge
+- [ ] A wet cell on a nested edge where the parent has no water (a pond against the bay grid's land edge) drains into the edge as into a drain: the ghost is set far below ground there. Seen at one 0.44 m pond on the east edge in Milton (its highest water -0.014 m). Physically that edge is land and should hold water like a wall; changing it changes validated runs, so it waits for the next physics pass with the volume budget above
+ used to share one staging buffer: the second failed ('map pending') and stopped the app. Each read in flight now gets its own buffer (test fires 12 at once; fails on the old code)
 - [x] Volume drift: audited on the real grid (closed basin), not per batch
 
 ## Web
