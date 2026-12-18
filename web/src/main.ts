@@ -186,6 +186,7 @@ async function main() {
       }
     };
     attach();
+    let stopAt = Infinity; // dev scripts: hold playback at this time (s); declared before the hook that sets it
     // dev builds only: the live run, for inspection scripts (scripts/*.mjs)
     if (import.meta.env.DEV) {
       Object.assign(window, { __hw: { get run() { return run; }, shelf, bay, pause: () => { playing = false; }, stopAt: (t: number) => { stopAt = t; } } });
@@ -212,7 +213,6 @@ async function main() {
     let speed = Number(params.get('speed') ?? 3600);  // simulated seconds per real second
     let target = checkpoint?.t ?? 0;
     let simT = target;     // where the GPU actually is (read back every few frames)
-    let stopAt = Infinity; // dev scripts: hold playback at this time (s)
     let last = performance.now();
     let frame = 0;
     let adapting = false;
