@@ -1,0 +1,9 @@
+numpy==2.5.5
+scipy
+pytest
+ruff
+requests
+rasterio==1.5.2
+pyproj==3.8.0
+matplotlib
+shapely

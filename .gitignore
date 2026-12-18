@@ -1,0 +1,17 @@
+# downloaded and derived data (rebuilt by data/ scripts)
+data/raw/
+data/work/
+data/out/
+# python
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+# node
+node_modules/
+dist/
+# local notes
+CLAUDE.local.md
+docs/INTERVIEW_GUIDE.md
+QUESTIONS.md
