@@ -21,7 +21,8 @@ named. Open items are listed as open, never left out.
 - [x] Well balanced: a lake at rest stays still (float64 to 1e-12, float32 exactly)
 - [x] Mass conserved: closed basins in tests, and the real shelf grid under Helene for 66 h with wetting and drying (1.8e-10 relative)
 - [x] GPU matches the float64 reference on every test case, and on a full Helene run to the centimetre at every gauge
-- [ ] Convergence: grid (shelf 2.5 vs 1.25 km, bay 150 vs 100 m), time step (CFL 0.45 vs 0.3), forcing refresh (300 vs 60 s)
+- [x] Convergence (`validate/convergence.md`): forcing every 60 s, CFL 0.30 and a 1.25 km Gulf grid change no Tampa Bay gauge by more than 2 cm in Helene or Ian; a 100 m bay grid changes four of five gauges by at most 2 cm. East Bay is not converged (0.40 m, 0.28 m) and is left out of averages under a fixed 5 cm rule
+- [x] Ian's set-down shortfall is not resolution: St. Petersburg reads -1.49 m on every grid (measured -2.06 m)
 - [ ] Open boundaries: no spurious reflection (wave leaving the domain)
 - [ ] Known limit documented: the cell against a wall keeps a small velocity under steady wind
 

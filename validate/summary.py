@@ -24,6 +24,11 @@ START = {"helene-2024": "2024-09-25T00:00", "milton-2024": "2024-10-07T12:00",
          "ian-2022": "2022-09-26T12:00", "idalia-2023": "2023-08-28T18:00"}
 EXCLUDE = {"8725520": "gauge up the Caloosahatchee River; the 2.5 km shelf grid cannot see it"}
 TAMPA_BAY = {"8726384", "8726520", "8726607", "8726674", "8726724"}
+# Gauges whose modelled value is not converged in grid spacing: shown in the tables,
+# left out of the averages. Rule (validate/convergence.md): a gauge counts only if its
+# modelled peak and lowest level move by less than 5 cm between the 150 m and 100 m bay grids.
+UNRESOLVED = {"8726674": "East Bay: moves 0.40 m (Helene peak) and 0.28 m (Ian low) between 150 m and 100 m bay grids; "
+                         "its port channel is not resolved"}
 
 
 def score_storm(storm: str):
@@ -80,21 +85,24 @@ def main():
             continue
         rows = score_storm(storm)
         doc[storm] = {"role": role, "gauges": rows}
-        pe = np.mean([abs(r["peak_err"]) for r in rows])
-        tb = [abs(r["peak_err"]) for r in rows if r["tampa_bay"]]
-        tl = [abs(r["low_model"] - r["low_obs"]) for r in rows if r["tampa_bay"]]
-        rm = np.mean([r["rmse"] for r in rows])
-        print(f"| {storm} | {role} | {len(rows)} | {pe:.2f} m | {np.mean(tb):.2f} m | {np.mean(tl):.2f} m | {rm:.2f} m |")
+        counted = [r for r in rows if r["id"] not in UNRESOLVED]
+        pe = np.mean([abs(r["peak_err"]) for r in counted])
+        tb = [abs(r["peak_err"]) for r in counted if r["tampa_bay"]]
+        tl = [abs(r["low_model"] - r["low_obs"]) for r in counted if r["tampa_bay"]]
+        rm = np.mean([r["rmse"] for r in counted])
+        print(f"| {storm} | {role} | {len(counted)} | {pe:.2f} m | {np.mean(tb):.2f} m | {np.mean(tl):.2f} m | {rm:.2f} m |")
     print()
     for storm, d in doc.items():
         print(f"### {storm} ({d['role']})")
         print("| Gauge | Peak measured | Peak model | Timing (h) | Lowest measured | Lowest model | RMSE |")
         print("|---|---|---|---|---|---|---|")
         for r in d["gauges"]:
-            print(f"| {r['name']} | {r['peak_obs']:.2f} | {r['peak_model']:.2f} | {r['peak_time_err_h']:+.1f} | "
+            mark = " (unresolved, not averaged)" if r["id"] in UNRESOLVED else ""
+            print(f"| {r['name']}{mark} | {r['peak_obs']:.2f} | {r['peak_model']:.2f} | {r['peak_time_err_h']:+.1f} | "
                   f"{r['low_obs']:.2f} | {r['low_model']:.2f} | {r['rmse']:.2f} |")
         print()
-    (OUT / "summary.json").write_text(json.dumps({"excluded": EXCLUDE, "storms": doc}, indent=1))
+    print("Not averaged: " + "; ".join(UNRESOLVED.values()))
+    (OUT / "summary.json").write_text(json.dumps({"excluded": EXCLUDE, "unresolved": UNRESOLVED, "storms": doc}, indent=1))
 
 
 if __name__ == "__main__":

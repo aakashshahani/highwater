@@ -2,6 +2,9 @@
  "excluded": {
   "8725520": "gauge up the Caloosahatchee River; the 2.5 km shelf grid cannot see it"
  },
+ "unresolved": {
+  "8726674": "East Bay: moves 0.40 m (Helene peak) and 0.28 m (Ian low) between 150 m and 100 m bay grids; its port channel is not resolved"
+ },
  "storms": {
   "helene-2024": {
    "role": "in-sample",
