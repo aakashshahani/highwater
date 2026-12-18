@@ -21,6 +21,10 @@ from summary import START, TAMPA_BAY, UNRESOLVED  # noqa: E402
 
 def build(storm: str) -> dict:
     run = json.loads((ROOT / "validate" / "out" / f"hindcast_gpu_{storm}_bay.json").read_text())
+    # the validated run's own scores at each gauge (validate/summary.py), for what-if comparisons
+    scored = {r["id"]: r for r in json.loads((ROOT / "validate" / "out" / "summary.json").read_text())["storms"][storm]["gauges"]}
+    if json.loads((ROOT / "validate" / "out" / "summary.json").read_text())["commit"] != run["stamp"]["commit"]:
+        raise ValueError(f"{storm}: summary.json and the run come from different code")
     gauges = {g["id"]: g for g in json.loads((ROOT / "data" / "out" / "gauges" / f"{storm}.json").read_text())["stations"]}
     t0 = epoch(START[storm])
     t1 = t0 + run["times"][-1]
@@ -36,6 +40,7 @@ def build(storm: str) -> dict:
             "id": g["id"], "name": g["name"], "lat": st["lat"], "lon": st["lon"],
             "grid": g["grid"], "cell": g["cell"], "probe_km": round(g["probe_km"], 2),
             "unresolved": UNRESOLVED.get(g["id"]),
+            "model_peak": round(scored[g["id"]]["peak_model"], 3), "model_low": round(scored[g["id"]]["low_model"], 3),
             "measured": [[float(t), round(float(v - base), 3)] for t, v in r],
         })
     if len(out) != len(TAMPA_BAY):
