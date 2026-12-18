@@ -11,7 +11,7 @@ struct View {
   dims: vec4u,        // nx, ny, draw kind (0 terrain, 1 water), mode (0 now, 1 max)
   hole: vec4f,        // world rect covered by a finer grid (x0, y0, x1, y1); skip it
   light: vec4f,       // direction to the light (xyz), ambient
-  style: vec4f,       // time, surge reference level, exposure, -
+  style: vec4f,       // time, surge reference level, exposure, context dimming (outer grid when zoomed in)
 };
 
 @group(0) @binding(0) var<uniform> V: View;
@@ -27,6 +27,7 @@ struct Out {
   @location(3) ground: f32,    // bed elevation (m)
   @location(4) surface: f32,   // water surface (m)
   @location(5) edge: f32,      // 0 at the grid's border, 1 a few dozen cells in
+  @location(6) rim: f32,       // the same for the inner grid: 0 at its border, 1 thirty cells in
 };
 
 fn cell_index(i: i32, j: i32) -> u32 {
@@ -86,6 +87,7 @@ fn vs(@builtin(vertex_index) vi: u32) -> Out {
   o.surface = eta;
   let border = f32(min(min(i, j), min(i32(V.dims.x) - 1 - i, i32(V.dims.y) - 1 - j)));
   o.edge = select(1.0, smoothstep(0.0, 40.0, border), V.hole.x < 1e11);  // only the outer grid (the one with a hole) fades
+  o.rim = select(smoothstep(0.0, 30.0, border), 1.0, V.hole.x < 1e11);
   return o;
 }
 
@@ -98,8 +100,10 @@ fn fs_terrain(o: Out) -> @location(0) vec4f {
   // derivatives must come before any discard (uniform control flow)
   let zw = max(fwidth(o.ground), 1e-4);
   if (in_hole(o.world.xy)) { discard; }
+  // hill shading relative to flat ground, so a coarse grid (smooth, nearly flat normals)
+  // and a fine one (rough) share the same base tone and no seam shows between them
   let lambert = max(dot(normalize(o.normal), V.light.xyz), 0.0);
-  let shade = V.light.w + (1.0 - V.light.w) * lambert;
+  let shade = clamp(1.0 + 1.4 * (lambert - V.light.z), 0.45, 1.35);
   let z = o.ground;
   // night land: near-black lowlands lifting to slate on the ridges
   var c = mix(vec3f(0.050, 0.060, 0.075), vec3f(0.17, 0.18, 0.20), smoothstep(0.0, 25.0, z));
@@ -110,9 +114,16 @@ fn fs_terrain(o: Out) -> @location(0) vec4f {
   if (z > 0.0 && z < 10.0) {
     let f = abs(fract(z + 0.5) - 0.5) / zw;
     let line = 1.0 - clamp(f, 0.0, 1.0);
-    c = mix(c, vec3f(0.30, 0.34, 0.40), 0.55 * line * (1.0 - z / 10.0));
+    c = mix(c, vec3f(0.30, 0.34, 0.40), 0.28 * line * (1.0 - z / 10.0));
   }
-  return vec4f(mix(vec3f(0.012, 0.016, 0.028), c, o.edge), 1.0);
+  return vec4f(mix(vec3f(0.012, 0.016, 0.028), c * dim_at(o.rim), o.edge), 1.0);
+}
+
+// The outer grid fades back when the camera is close in, so the finer grid reads as the
+// focus; the inner grid feathers into that dimness over its own border.
+fn dim_at(rim: f32) -> f32 {
+  if (V.hole.x < 1e11) { return 1.0 - V.style.w; }
+  return mix(1.0 - V.style.w, 1.0, rim);
 }
 
 @fragment
@@ -139,5 +150,5 @@ fn fs_water(o: Out) -> @location(0) vec4f {
   // a little sky in the surface
   let fres = pow(1.0 - max(n.z, 0.0), 3.0);
   c = c + fres * vec3f(0.08, 0.10, 0.14);
-  return vec4f(mix(vec3f(0.012, 0.016, 0.028), c * V.style.z, o.edge), alpha);
+  return vec4f(mix(vec3f(0.012, 0.016, 0.028), c * V.style.z * dim_at(o.rim), o.edge), alpha);
 }

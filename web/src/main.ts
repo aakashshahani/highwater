@@ -120,7 +120,11 @@ async function main() {
       }, particles, renderer.sampleCount);
       eye = new EyeMarker(device, renderer.format, run.stormShelf.stateBuffer, [cx, cy], renderer.sampleCount);
       renderer.extras = [(pass) => wind?.draw(pass), (pass) => eye?.draw(pass)];
-      const hole: [number, number, number, number] = [bay.x0 - cx, bay.y0 - cy, bay.x0 + bay.nx * bay.dx - cx, bay.y0 + bay.ny * bay.dx - cy];
+      // the bay mesh spans its outer cell centres, half a cell inside its edge: the outer
+      // grid's cut-out stops there too (with a hair of overlap), so no gap shows between them
+      const inset = bay.dx * 0.45;
+      const hole: [number, number, number, number] = [bay.x0 - cx + inset, bay.y0 - cy + inset,
+        bay.x0 + bay.nx * bay.dx - cx - inset, bay.y0 + bay.ny * bay.dx - cy - inset];
       for (const [g, sim, h] of [[shelf, run.shelf, hole], [bay, run.bay, undefined]] as const) {
         const b = sim.buffers;
         renderer.addGrid({ nx: g.nx, ny: g.ny, dx: g.dx, originX: g.x0 - cx, originY: g.y0 - cy, S: b.S, U0: b.U0, STATS: b.STATS, hole: h });
@@ -190,6 +194,8 @@ async function main() {
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
         surgeReference: 0, exposure: 1, time: target, showMax: false,
+        // zoomed in on the bay, the coarse Gulf grid around it dims to context
+        contextDim: 0.45 * Math.min(1, Math.max(0, (400_000 - view.distance) / 250_000)),
       }, enc);
       device.queue.submit([enc.finish()]);
       if (++frame % 8 === 0 && !adapting) {

@@ -30,6 +30,8 @@ export interface FrameStyle {
   exposure: number;
   time: number;
   showMax: boolean;
+  /** how much the outer grid fades when zoomed in (0 = not at all) */
+  contextDim?: number;
 }
 
 export class Renderer {
@@ -150,7 +152,7 @@ export class Renderer {
         u.set([d.grid.nx, d.grid.ny, kind, style.showMax ? 1 : 0], 20);
         f.set(d.grid.hole ?? [1e12, 1e12, -1e12, -1e12], 24);
         f.set([light[0], light[1], light[2], 0.38], 28);
-        f.set([style.time, style.surgeReference, style.exposure, 0], 32);
+        f.set([style.time, style.surgeReference, style.exposure, style.contextDim ?? 0], 32);
         this.device.queue.writeBuffer(d.uniforms[kind], 0, b);
       }
     }
