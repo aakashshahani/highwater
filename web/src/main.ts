@@ -43,7 +43,9 @@ async function gpu(): Promise<{ device: GPUDevice; name: string }> {
   const device = await adapter.requestDevice();
   device.addEventListener('uncapturederror', (e) => console.error('WebGPU:', (e as GPUUncapturedErrorEvent).error.message));
   const i = adapter.info;
-  return { device, name: [i?.vendor, i?.architecture, i?.description].filter(Boolean).join(' ') || 'GPU' };
+  // vendor, family and model, each once (Safari reports "apple" for all three)
+  const words = [i?.vendor, i?.architecture, i?.description].filter(Boolean).join(' ').split(/\s+/).filter(Boolean);
+  return { device, name: [...new Set(words)].join(' ') || 'GPU' };
 }
 
 class Run {
@@ -166,9 +168,18 @@ async function main() {
     const params = new URLSearchParams(location.search);
     // ?cam=x,y,distance,pitch,yaw (metres from the bay's centre, radians) for an exact view
     const cam = (params.get('cam') ?? '').split(',').map(Number);
+    // a tall, narrow screen: pull back to keep the width in view, look more from above, and
+    // centre on the model's grids (a landscape framing left half a phone screen empty)
+    const portrait = (v: typeof VIEWS.gulf) => {
+      const a = renderer.aspect;
+      if (a >= 0.9) return v;
+      const gulf = v === VIEWS.gulf;
+      return { ...v, distance: v.distance * Math.min(2.2, 0.8 / a), pitch: v.pitch * (gulf ? 0.45 : 0.8),
+        y: gulf ? -20_000 : v.y - 25_000, x: gulf ? -40_000 : v.x };
+    };
     const start = cam.length === 5 && cam.every(Number.isFinite)
       ? { x: cam[0], y: cam[1], distance: cam[2], pitch: cam[3], yaw: cam[4] }
-      : VIEWS[params.get('view') ?? 'gulf'] ?? VIEWS.gulf;
+      : portrait(VIEWS[params.get('view') ?? 'gulf'] ?? VIEWS.gulf);
     const camera = new Camera(canvas, start);
 
     // ?story: the scrolling story (Helene, from the hour-36 checkpoint)
@@ -351,8 +362,7 @@ async function main() {
       // read every frame or two, so every few simulated minutes (the validated series: every 10)
       speed = 36000;
       // a tall, narrow screen pulls back to keep the bay's width in view, the bay in the upper half
-      const a = renderer.aspect;
-      camera.flyTo(a < 0.9 ? { ...VIEWS.bay, distance: VIEWS.bay.distance * Math.min(2.2, 0.8 / a), y: VIEWS.bay.y - 25_000 } : VIEWS.bay);
+      camera.flyTo(portrait(VIEWS.bay));
     }
 
     const lab = new Lab(gpuName, params.has('lab'));
@@ -430,6 +440,10 @@ async function main() {
           if (r !== run) return;   // the story switched storms while this was in flight
           simT = Math.min(c.bay.t, c.shelf.t);
           lab.sample(simT, r.dtShelf, r.dtBay, c.bay.steps);
+          // say so when this device computes slower than the speed chosen (not in the story or
+          // what-if, which show their own progress)
+          const slow = !story && !panel && playing && target - simT > speed * 0.4 && lab.rate > 0 && lab.rate < speed * 0.7;
+          hud.pace(slow ? `computing at ${(lab.rate / 3600).toFixed(2)} h/s on this device` : '');
           hud.time(run.epoch0 + simT, run.duration > 0 ? simT / run.duration : 0, STORMS[id].name);
         }).catch((e) => {
           playing = false;

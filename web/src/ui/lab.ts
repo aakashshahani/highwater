@@ -4,7 +4,9 @@
 export class Lab {
   private el: HTMLElement;
   private fps = 0;
-  private rate = 0;          // simulated seconds per real second
+  private rateEma = 0;       // simulated seconds per real second
+  /** how fast the model is advancing here, simulated seconds per real second */
+  get rate() { return this.rateEma; }
   private lastT = NaN;
   private lastAt = 0;
   on: boolean;
@@ -26,13 +28,13 @@ export class Lab {
     const now = performance.now();
     if (Number.isFinite(this.lastT) && now > this.lastAt && t >= this.lastT) {
       const r = ((t - this.lastT) * 1000) / (now - this.lastAt);
-      this.rate += (r - this.rate) * 0.2;
+      this.rateEma += (r - this.rateEma) * 0.2;
     }
     this.lastT = t;
     this.lastAt = now;
     this.el.style.display = this.on ? 'block' : 'none';
     if (!this.on) return;
-    this.el.textContent = `${this.gpuName} · ${this.fps.toFixed(0)} fps · model ${(this.rate / 3600).toFixed(2)} h/s · `
+    this.el.textContent = `${this.gpuName} · ${this.fps.toFixed(0)} fps · model ${(this.rateEma / 3600).toFixed(2)} h/s · `
       + `time step ${dtShelf.toFixed(1)} s (Gulf) ${dtBay.toFixed(2)} s (bay) · ${steps.toLocaleString('en-US')} bay steps`;
   }
 }
