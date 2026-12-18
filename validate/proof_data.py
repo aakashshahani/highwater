@@ -55,7 +55,14 @@ def build() -> dict:
             for r in d["gauges"]:
                 r["series"] = s[r["id"]]
         doc["forcings"][label] = summary
-    doc["convergence"] = (OUT / "convergence.md").read_text()
+    # the convergence study counts only if it was run on the same code as the runs above
+    conv = (OUT / "convergence.md").read_text()
+    made = next((ln.split("commit ")[1].split(",")[0] for ln in conv.splitlines() if ln.startswith("All runs from commit ")), None)
+    current = doc["forcings"]["parametric"]["commit"]
+    doc["convergence"] = conv if made == current else None
+    doc["convergence_note"] = None if made == current else (
+        f"The convergence study on record was run on earlier code ({made or 'unstamped'}); "
+        f"it is being re-run on the current code ({current}).")
     doc["parity"] = [json.loads(p.read_text()) for p in sorted(OUT.glob("parity_*.json"))]
     return doc
 
