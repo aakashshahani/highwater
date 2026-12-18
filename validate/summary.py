@@ -56,8 +56,8 @@ def score(storm: str):
 
 def main():
     doc = {}
-    print("| Storm | Set | Gauges | Mean abs peak error | Tampa Bay mean abs peak error | Mean RMSE |")
-    print("|---|---|---|---|---|---|")
+    print("| Storm | Set | Gauges | Mean abs peak error | Tampa Bay abs peak error | Tampa Bay abs lowest-level error | Mean RMSE |")
+    print("|---|---|---|---|---|---|---|")
     for storm, role in STORMS.items():
         if not (OUT / f"hindcast_gpu_{storm}_bay.json").exists():
             continue
@@ -65,8 +65,9 @@ def main():
         doc[storm] = {"role": role, "gauges": rows}
         pe = np.mean([abs(r["peak_err"]) for r in rows])
         tb = [abs(r["peak_err"]) for r in rows if r["tampa_bay"]]
+        tl = [abs(r["low_model"] - r["low_obs"]) for r in rows if r["tampa_bay"]]
         rm = np.mean([r["rmse"] for r in rows])
-        print(f"| {storm} | {role} | {len(rows)} | {pe:.2f} m | {np.mean(tb):.2f} m | {rm:.2f} m |")
+        print(f"| {storm} | {role} | {len(rows)} | {pe:.2f} m | {np.mean(tb):.2f} m | {np.mean(tl):.2f} m | {rm:.2f} m |")
     print()
     for storm, d in doc.items():
         print(f"### {storm} ({d['role']})")

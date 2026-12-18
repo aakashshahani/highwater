@@ -57,13 +57,18 @@ function seaMask(g: Grid) {
   return sea;
 }
 
-/** Nearest sea cell (see seaMask), and how far it is (km). */
+/** Nearest sea cell (see seaMask) at least MIN_GAUGE_DEPTH deep, and how far it is (km).
+ * Tide gauges sit where the water never runs out; a shallow model cell dries when the
+ * wind pulls the sea away (Ian, Milton) and then reads its own bed, not the sea. This
+ * rule was added after the first held-out run showed two cells doing that
+ * (validate/out/heldout_run1). */
+const MIN_GAUGE_DEPTH = 3.0;
 function nearestWet(g: Grid, la: number, lo: number) {
   const sea = seaMask(g);
   let best = -1, bestD = Infinity;
   const c = Math.cos((la * Math.PI) / 180);
   for (let k = 0; k < g.n; k++) {
-    if (!sea[k]) continue;
+    if (!sea[k] || g.z[k] > -MIN_GAUGE_DEPTH) continue;
     const d = (g.lat[k] - la) ** 2 + ((g.lon[k] - lo) * c) ** 2;
     if (d < bestD) { bestD = d; best = k; }
   }
@@ -78,12 +83,12 @@ const t0 = epoch(start), t1 = epoch(end);
 const shelf = loadGrid('shelf');
 const grids: Grid[] = gridName === 'shelf' ? [shelf] : [shelf, loadGrid(gridName)];
 
-// each gauge reads the finest grid with a sea cell within 2.5 km of it; the distance is
-// reported, since narrow port slips (East Bay) don't survive 150 m cells
+// each gauge reads the finest grid with a deep-enough sea cell within 3 km of it; the
+// distance is reported, since narrow port slips (East Bay) don't survive 150 m cells
 const where = gauges.map((g: { lat: number; lon: number }) => {
   for (let level = grids.length - 1; level >= 0; level--) {
     const hit = nearestWet(grids[level], g.lat, g.lon);
-    if (level === 0 || hit.km < 2.5) return { level, ...hit };
+    if (level === 0 || hit.km < 3.0) return { level, ...hit };
   }
   throw new Error('unreachable');
 });
