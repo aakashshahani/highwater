@@ -50,7 +50,8 @@ for (let k = 0; k < refMax.length; k++) {
   if (!(d <= worst)) { worst = d; worstK = k; }
   if (!(d <= 1e-3)) over1mm++;
 }
-const report = { storm, from: process.argv[3] ? Number(process.argv[3]) : 0, minutes: +minutes.toFixed(1), bayT: got.bay.t, shelfT: got.shelf.t, bad: got.bay.bad + got.shelf.bad,
+writeFileSync(join(root, '..', 'validate', 'out', 'debug', `parity_${storm}_etamax.bin`), Buffer.from(Float32Array.from(got.etaMax).buffer));
+const report = { worstRef: refMax[worstK], worstGot: got.etaMax[worstK], storm, from: process.argv[3] ? Number(process.argv[3]) : 0, minutes: +minutes.toFixed(1), bayT: got.bay.t, shelfT: got.shelf.t, bad: got.bay.bad + got.shelf.bad,
   compared, worstDiffM: worst, worstCell: worstK, cellsOver1mm: over1mm, pageErrors: errors };
 writeFileSync(join(root, '..', 'validate', 'out', 'debug', `parity_${storm}${from ? `_from${process.argv[3]}` : ''}.json`), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1));
