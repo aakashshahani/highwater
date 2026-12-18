@@ -203,6 +203,14 @@ export class Simulation {
     this.resetStats();
   }
 
+  /** Per-cell statistics from an earlier run (resuming from a checkpoint): max eta, time of
+   * max, first wet time, max speed, four values per cell. Call after setState. */
+  setStats(stats: Float32Array) {
+    if (stats.length !== this.nx * this.ny * 4) throw new Error(`statistics must hold 4 values for each of ${this.nx * this.ny} cells`);
+    if (!stats.every(Number.isFinite)) throw new Error('statistics must be finite');
+    this.device.queue.writeBuffer(this.STATS, 0, stats);
+  }
+
   resetStats() {
     const n = this.nx * this.ny;
     const s = new Float32Array(n * 4);
