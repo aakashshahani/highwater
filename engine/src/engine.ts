@@ -1,0 +1,304 @@
+/// <reference types="@webgpu/types" />
+// The GPU shallow-water engine. Tests and validation run it in headless Chrome
+// (test/browser.ts), so they exercise exactly what the site ships. (Dawn's Node
+// package was tried first; on this machine it segfaults after a few hundred
+// submits even with a one-line kernel.)
+import SWE_WGSL from './swe.wgsl?raw';
+
+export type Edge = 'wall' | 'open' | 'eta' | 'periodic';
+const EDGE_CODE: Record<Edge, number> = { wall: 0, open: 1, eta: 2, periodic: 3 };
+
+export interface GridSpec {
+  nx: number;
+  ny: number;
+  dx: number;
+  dy: number;
+  z: Float32Array;               // bed elevation, row-major, row 0 south
+  manning?: Float32Array | number;
+  coriolis?: Float32Array | number;
+  bc?: Partial<Record<'west' | 'east' | 'south' | 'north', Edge>>;
+  order?: 1 | 2;
+  cfl?: number;
+  dtMax?: number;
+  wetDepth?: number;             // depth that counts as "flooded" for arrival time
+}
+
+export interface StaticForcing {
+  pressure?: Float32Array;       // Pa
+  tauX?: Float32Array;           // Pa
+  tauY?: Float32Array;
+}
+
+const PARAMS_BYTES = 80;
+const ENTRY_POINTS = ['flux_x', 'flux_y', 'update1', 'update2', 'speed', 'clock', 'stage_time', 'advance', 'stats'];
+
+// Pipelines depend only on the shader, not on grid size: compile once per device.
+const PIPELINES = new WeakMap<GPUDevice, Promise<Record<string, GPUComputePipeline>>>();
+
+function pipelinesFor(device: GPUDevice): Promise<Record<string, GPUComputePipeline>> {
+  let p = PIPELINES.get(device);
+  if (!p) {
+    p = (async () => {
+      const module = device.createShaderModule({ code: SWE_WGSL });
+      const info = await module.getCompilationInfo();
+      const errors = info.messages.filter((m) => m.type === 'error');
+      if (errors.length) throw new Error(errors.map((e) => `${e.lineNum}:${e.linePos} ${e.message}`).join('; '));
+      const pipes: Record<string, GPUComputePipeline> = {};
+      for (const entryPoint of ENTRY_POINTS) {
+        pipes[entryPoint] = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint } });
+      }
+      return pipes;
+    })();
+    PIPELINES.set(device, p);
+  }
+  return p;
+}
+const CONTROL_BYTES = 32;
+
+export class Simulation {
+  readonly nx: number;
+  readonly ny: number;
+  private device: GPUDevice;
+  private spec: Required<Omit<GridSpec, 'z' | 'manning' | 'coriolis' | 'bc'>> & { bc: Record<string, Edge> };
+  private params: GPUBuffer;
+  private paramsStage: GPUBuffer;
+  private ctl: GPUBuffer;
+  private U0: GPUBuffer;
+  private U1: GPUBuffer;
+  private S: GPUBuffer;
+  readonly F: GPUBuffer;
+  private FX: GPUBuffer;
+  private FY: GPUBuffer;
+  readonly BND: GPUBuffer;
+  private STATS: GPUBuffer;
+  private pipes: Record<string, GPUComputePipeline> = {};
+  private groups: Record<string, GPUBindGroup> = {};
+  private flags = { friction: 0, wind: 0, pressure: 0, coriolis: 0 };
+  private tEnd = 0;
+  /** extra passes run before each RK stage (storm forcing, nesting), set by add-ons */
+  preStage: ((pass: GPUComputePassEncoder) => void)[] = [];
+
+  private constructor(device: GPUDevice, spec: GridSpec) {
+    this.device = device;
+    this.nx = spec.nx;
+    this.ny = spec.ny;
+    const bc = { west: 'wall', east: 'wall', south: 'wall', north: 'wall', ...spec.bc } as Record<string, Edge>;
+    this.spec = {
+      nx: spec.nx, ny: spec.ny, dx: spec.dx, dy: spec.dy, order: spec.order ?? 2,
+      cfl: spec.cfl ?? 0.45, dtMax: spec.dtMax ?? Infinity, wetDepth: spec.wetDepth ?? 0.05, bc,
+    };
+    const n = spec.nx * spec.ny;
+    const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+    const buf = (bytes: number, usage = storage) => device.createBuffer({ size: Math.max(bytes, 16), usage });
+    this.params = buf(PARAMS_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.paramsStage = buf(PARAMS_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    this.ctl = buf(CONTROL_BYTES);
+    this.U0 = buf(n * 16);
+    this.U1 = buf(n * 16);
+    this.S = buf(n * 16);
+    this.F = buf(n * 16);
+    this.FX = buf((spec.nx + 1) * spec.ny * 16);
+    this.FY = buf(spec.nx * (spec.ny + 1) * 16);
+    this.BND = buf((2 * spec.ny + 2 * spec.nx) * 4);
+    this.STATS = buf(n * 16);
+
+    const s = new Float32Array(n * 4);
+    const field = (v: Float32Array | number | undefined, k: number) => (typeof v === 'number' ? v : v ? v[k] : 0);
+    for (let k = 0; k < n; k++) {
+      s[4 * k] = spec.z[k];
+      s[4 * k + 1] = field(spec.manning, k);
+      s[4 * k + 2] = field(spec.coriolis, k);
+    }
+    device.queue.writeBuffer(this.S, 0, s);
+    const anyNonZero = (v: Float32Array | number | undefined) =>
+      typeof v === 'number' ? v !== 0 : v ? v.some((x) => x !== 0) : false;
+    this.flags.friction = anyNonZero(spec.manning) ? 1 : 0;
+    this.flags.coriolis = anyNonZero(spec.coriolis) ? 1 : 0;
+    this.resetStats();
+  }
+
+  static async create(device: GPUDevice, spec: GridSpec): Promise<Simulation> {
+    const sim = new Simulation(device, spec);
+    await sim.build();
+    return sim;
+  }
+
+  private async build() {
+    this.pipes = await pipelinesFor(this.device);
+    const all: [number, GPUBuffer][] = [
+      [1, this.ctl], [2, this.U0], [3, this.U1], [4, this.S], [5, this.F],
+      [6, this.FX], [7, this.FY], [8, this.BND], [9, this.STATS],
+    ];
+    // which bindings each entry point uses (auto layouts only include those)
+    const uses: Record<string, number[]> = {
+      flux_x: [2, 3, 4, 8], flux_y: [2, 3, 4, 8],
+      update1: [1, 2, 3, 4, 5, 6, 7, 8], update2: [1, 2, 3, 4, 5, 6, 7, 8],
+      speed: [1, 2, 4], clock: [1], stage_time: [1], advance: [1], stats: [1, 2, 4, 9],
+    };
+    for (const [name, pipe] of Object.entries(this.pipes)) {
+      for (const stage of [0, 1]) {
+        const params = stage ? this.paramsStage : this.params;
+        const used = uses[name];
+        const noParams = name === 'stage_time' || name === 'advance';
+        const entries: GPUBindGroupEntry[] = noParams ? [] : [{ binding: 0, resource: { buffer: params } }];
+        for (const [b, buffer] of all) if (used.includes(b)) entries.push({ binding: b, resource: { buffer } });
+        if (name === 'flux_x') entries.push({ binding: 6, resource: { buffer: this.FX } });
+        if (name === 'flux_y') entries.push({ binding: 7, resource: { buffer: this.FY } });
+        this.groups[`${name}:${stage}`] = this.device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries });
+      }
+    }
+    this.writeParams();
+  }
+
+  /** Forcing that does not change in time (tests, idealised runs). */
+  setStaticForcing(f: StaticForcing) {
+    const n = this.nx * this.ny;
+    const data = new Float32Array(n * 4);
+    for (let k = 0; k < n; k++) {
+      data[4 * k] = f.pressure ? f.pressure[k] : 0;
+      data[4 * k + 1] = f.tauX ? f.tauX[k] : 0;
+      data[4 * k + 2] = f.tauY ? f.tauY[k] : 0;
+    }
+    this.device.queue.writeBuffer(this.F, 0, data);
+    this.setForcingFlags({ wind: !!(f.tauX || f.tauY), pressure: !!f.pressure });
+  }
+
+  setForcingFlags(on: { wind?: boolean; pressure?: boolean }) {
+    if (on.wind !== undefined) this.flags.wind = on.wind ? 1 : 0;
+    if (on.pressure !== undefined) this.flags.pressure = on.pressure ? 1 : 0;
+    this.writeParams();
+  }
+
+  /** Prescribed surface on "eta" edges: west[ny], east[ny], south[nx], north[nx]. */
+  setBoundaryEta(values: Float32Array) {
+    this.device.queue.writeBuffer(this.BND, 0, values);
+  }
+
+  setState(eta: Float32Array, hu?: Float32Array, hv?: Float32Array, t = 0) {
+    const n = this.nx * this.ny;
+    const u = new Float32Array(n * 4);
+    for (let k = 0; k < n; k++) {
+      u[4 * k] = eta[k];
+      u[4 * k + 1] = hu ? hu[k] : 0;
+      u[4 * k + 2] = hv ? hv[k] : 0;
+    }
+    this.device.queue.writeBuffer(this.U0, 0, u);
+    this.device.queue.writeBuffer(this.ctl, 0, new Float32Array([t, 0, 0, t, 0, 0, 0, 0]));
+    this.resetStats();
+  }
+
+  resetStats() {
+    const n = this.nx * this.ny;
+    const s = new Float32Array(n * 4);
+    for (let k = 0; k < n; k++) { s[4 * k] = -1e30; s[4 * k + 1] = -1; s[4 * k + 2] = -1; s[4 * k + 3] = 0; }
+    this.device.queue.writeBuffer(this.STATS, 0, s);
+  }
+
+  private writeParams() {
+    const sp = this.spec;
+    for (const stage of [0, 1]) {
+      const b = new ArrayBuffer(PARAMS_BYTES);
+      const u = new Uint32Array(b);
+      const f = new Float32Array(b);
+      u[0] = sp.nx; u[1] = sp.ny; u[2] = sp.order; u[3] = this.flags.friction;
+      f[4] = sp.dx; f[5] = sp.dy; f[6] = sp.cfl; f[7] = Math.min(sp.dtMax, 3.0e38);
+      u[8] = EDGE_CODE[sp.bc.west]; u[9] = EDGE_CODE[sp.bc.east]; u[10] = EDGE_CODE[sp.bc.south]; u[11] = EDGE_CODE[sp.bc.north];
+      f[12] = this.tEnd; u[13] = this.flags.wind; u[14] = this.flags.pressure; u[15] = this.flags.coriolis;
+      u[16] = stage; f[17] = sp.wetDepth;
+      this.device.queue.writeBuffer(stage ? this.paramsStage : this.params, 0, b);
+    }
+  }
+
+  private dispatch(pass: GPUComputePassEncoder, name: string, stage: number, x: number, y = 1) {
+    pass.setPipeline(this.pipes[name]);
+    pass.setBindGroup(0, this.groups[`${name}:${stage}`]);
+    pass.dispatchWorkgroups(x, y);
+  }
+
+  /** Record `count` full time steps into one command buffer. */
+  encodeSteps(encoder: GPUCommandEncoder, count: number) {
+    const gx = Math.ceil((this.nx + 1) / 16);
+    const gy = Math.ceil((this.ny + 1) / 16);
+    const cells = Math.ceil((this.nx * this.ny) / 256);
+    const pass = encoder.beginComputePass();
+    for (let s = 0; s < count; s++) {
+      this.dispatch(pass, 'speed', 0, cells);
+      this.dispatch(pass, 'clock', 0, 1);
+      for (const pre of this.preStage) pre(pass);
+      this.dispatch(pass, 'flux_x', 0, gx, gy);
+      this.dispatch(pass, 'flux_y', 0, gx, gy);
+      this.dispatch(pass, 'update1', 0, gx, gy);
+      this.dispatch(pass, 'stage_time', 0, 1);
+      for (const pre of this.preStage) pre(pass);
+      this.dispatch(pass, 'flux_x', 1, gx, gy);
+      this.dispatch(pass, 'flux_y', 1, gx, gy);
+      this.dispatch(pass, 'update2', 1, gx, gy);
+      this.dispatch(pass, 'advance', 0, 1);
+      this.dispatch(pass, 'stats', 0, gx, gy);
+    }
+    pass.end();
+  }
+
+  /** Bind groups of other modules need these buffers. */
+  get buffers() {
+    return { params: this.params, ctl: this.ctl, U0: this.U0, S: this.S, F: this.F, BND: this.BND };
+  }
+
+  /** Step until t_end (seconds), checking progress every `batch` steps. */
+  async runUntil(tEnd: number, batch = 200, onProgress?: (t: number, steps: number) => void) {
+    this.tEnd = tEnd;
+    this.writeParams();
+    for (;;) {
+      const enc = this.device.createCommandEncoder();
+      this.encodeSteps(enc, batch);
+      this.device.queue.submit([enc.finish()]);
+      const c = await this.readControl();
+      onProgress?.(c.t, c.steps);
+      if (c.t >= tEnd - 1e-6 * Math.max(1, Math.abs(tEnd)) || c.dt === 0) return c;
+    }
+  }
+
+  async readControl() {
+    const raw = await this.read(this.ctl, CONTROL_BYTES);
+    const f = new Float32Array(raw);
+    const u = new Uint32Array(raw);
+    return { t: f[0], dt: f[2], steps: u[5] };
+  }
+
+  async readState() {
+    const raw = new Float32Array(await this.read(this.U0, this.nx * this.ny * 16));
+    const n = this.nx * this.ny;
+    const eta = new Float32Array(n);
+    const hu = new Float32Array(n);
+    const hv = new Float32Array(n);
+    for (let k = 0; k < n; k++) { eta[k] = raw[4 * k]; hu[k] = raw[4 * k + 1]; hv[k] = raw[4 * k + 2]; }
+    return { eta, hu, hv };
+  }
+
+  async readStats() {
+    return new Float32Array(await this.read(this.STATS, this.nx * this.ny * 16));
+  }
+
+  // staging buffers are reused, one per read size
+  private staging = new Map<number, GPUBuffer>();
+
+  async read(src: GPUBuffer, bytes: number): Promise<ArrayBuffer> {
+    let staging = this.staging.get(bytes);
+    if (!staging) {
+      staging = this.device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      this.staging.set(bytes, staging);
+    }
+    const enc = this.device.createCommandEncoder();
+    enc.copyBufferToBuffer(src, 0, staging, 0, bytes);
+    this.device.queue.submit([enc.finish()]);
+    await staging.mapAsync(GPUMapMode.READ);
+    const out = staging.getMappedRange().slice(0);
+    staging.unmap();
+    return out;
+  }
+
+  destroy() {
+    for (const b of this.staging.values()) b.destroy();
+    for (const b of [this.params, this.paramsStage, this.ctl, this.U0, this.U1, this.S, this.F, this.FX, this.FY, this.BND, this.STATS]) b.destroy();
+  }
+}
