@@ -51,8 +51,10 @@ Five more storms (Irma, Eta, Michael, Hermine, Debby) are set aside, unrun, for 
 - Every validated run is stamped with its commit, settings and input hashes; the summary
   refuses unstamped, uncommitted or mixed runs, and rebuilding it from the committed runs must
   give the same report (`validate/tests`).
-- Convergence: refining forcing interval, time step and the Gulf grid moves no Tampa Bay
-  gauge by more than about 2 cm; the 100 m bay grid moves four of five (`validate/out/convergence.md`).
+- Convergence: on the study on record, refining the forcing interval, time step and Gulf grid
+  moved no Tampa Bay gauge by more than about 2 cm, and the 100 m bay grid moved four of five
+  by at most 2 cm (`validate/out/convergence.md`). That study predates the latest solver fixes
+  and is being re-run on the current code; the report refuses runs from mixed code.
 - The site is the model: a storm replayed in the real site gives the checked run's highest
   water in all 294,336 bay cells, difference 0 (`web/scripts/parity.mjs`).
 - Every runtime step counts impossible states on the GPU (non-finite values, water below
