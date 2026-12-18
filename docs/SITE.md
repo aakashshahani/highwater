@@ -112,7 +112,7 @@ No loading screen of a video: the first thing you see is the simulation running.
 | F2 | Visual pass: HDR, water shading, wind particles, night lights | stills look like the description above |
 | F3 | Story mode: scroll engine, chapters 1-4 and 6 | the story plays end to end (done: `?story`, Helene and Milton from checkpoints) |
 | F4 | Street level: 5 m grid around an address, buildings, address search | dive works for any Tampa Bay address |
-| F5 | What if: storm editing in the browser, side-by-side runs | Milton moved north computes in under a minute |
+| F5 | What if: storm editing in the browser, side-by-side runs | Milton moved north computes in under a minute (first version done: `?whatif=`, the real storm moved north or south, beside the real track's validated run; 2.3 min headless, so the one-minute target needs about twice the engine speed; strength and size edits need the wind-profile builder ported from `ref/storm.py`) |
 | F6 | Proof and How it works pages | every number links to its source |
 | F7 | Phones, fallback film, share cards and clips, performance budget | iPhone test passes (needs Aakash) |
 | F8 | Polish: screenshot reviews of every state, copy pass | no rough edges left on the list |
