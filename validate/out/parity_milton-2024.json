@@ -1,0 +1,13 @@
+{
+ "storm": "milton-2024",
+ "from": 0,
+ "minutes": 4.4,
+ "bayT": 280800,
+ "shelfT": 280800,
+ "bad": 0,
+ "compared": 294336,
+ "worstDiffM": 0,
+ "worstCell": -1,
+ "cellsOver1mm": 0,
+ "pageErrors": []
+}

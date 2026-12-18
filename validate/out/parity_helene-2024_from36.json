@@ -1,15 +1,13 @@
 {
- "worstRef": 0.8890624046325684,
- "worstGot": 0.8889925479888916,
  "storm": "helene-2024",
  "from": 36,
- "minutes": 1.3,
+ "minutes": 1.1,
  "bayT": 237600,
  "shelfT": 237600,
  "bad": 0,
  "compared": 294336,
- "worstDiffM": 0.00006985664367675781,
- "worstCell": 276973,
+ "worstDiffM": 0,
+ "worstCell": -1,
  "cellsOver1mm": 0,
  "pageErrors": []
 }

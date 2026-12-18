@@ -75,6 +75,6 @@ named. Open items are listed as open, never left out.
 
 - [x] WGSL derivative calls in uniform control flow (pipeline failed silently before)
 - [ ] Every number on screen traced to a model output or a cited source
-- [x] The site replays the validated model: a full Helene replay in the real app (live playback, step caps, rendering) gives the committed hindcast's highest water in all 294,336 bay cells to 0.12 mm, none over 1 mm, no health flags (nest samples land on the same 120 s marks as the hindcast) (`web/scripts/parity.mjs`, `validate/out/parity_helene-2024.json`)
-- [x] Story checkpoints are the validated model: resuming Helene from the hour-36 checkpoint (saved by the app at a clean commit) gives the hindcast's highest water in every bay cell to 0.07 mm, and Milton from hour 56 to 0.13 mm, none over 1 mm (`validate/out/parity_*_from*.json`)
+- [x] The site replays the validated model exactly: full Helene and Milton replays in the real app (live playback, step caps, rendering) give the committed hindcasts' highest water in all 294,336 bay cells with a difference of 0 (`web/scripts/parity.mjs`, `validate/out/parity_*.json`)
+- [x] Story checkpoints are the validated model: Helene resumed from hour 36 and Milton from hour 56 give the hindcasts' highest water in every bay cell with a difference of 0 (the checkpoint keeps each clock's Kahan compensation; without it a resumed clock was a millisecond off and 7 cells moved over 1 mm)
 - [x] Night lights (NASA Black Marble 2016) are display only: not read by the model, not part of a run's fingerprint, labelled on screen as a picture of the flood and not of outages; their alignment with the coast is checked (`data/checks.py`)
