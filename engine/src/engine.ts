@@ -351,14 +351,25 @@ export class Simulation {
   private staging = new Map<number, GPUBuffer[]>();
   private destroyed = false;
 
-  async read(src: GPUBuffer, bytes: number): Promise<ArrayBuffer> {
+  /** Water level (eta) at a few cells, e.g. gauge probes, without reading the grid back. */
+  async readCells(cells: readonly number[]): Promise<Float32Array> {
+    const n = this.nx * this.ny;
+    if (!cells.length || cells.some((k) => !Number.isInteger(k) || k < 0 || k >= n)) throw new Error(`cells must be indices in 0..${n - 1}`);
+    const raw = new Float32Array(await this.read(this.U0, cells.length * 16, cells.map((k) => k * 16)));
+    return Float32Array.from(cells, (_, i) => raw[4 * i]);
+  }
+
+  /** Copy `bytes` from src (or, with `from`, 16 bytes from each of those offsets) and map it. */
+  async read(src: GPUBuffer, bytes: number, from?: number[]): Promise<ArrayBuffer> {
     if (this.destroyed) throw new Error('read from a destroyed simulation');
+    if (from && from.length * 16 !== bytes) throw new Error('read: one 16-byte part per offset');
     let free = this.staging.get(bytes);
     if (!free) this.staging.set(bytes, (free = []));
     const staging = free.pop() ?? this.device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     try {
       const enc = this.device.createCommandEncoder();
-      enc.copyBufferToBuffer(src, 0, staging, 0, bytes);
+      if (from) from.forEach((off, i) => enc.copyBufferToBuffer(src, off, staging, 16 * i, 16));
+      else enc.copyBufferToBuffer(src, 0, staging, 0, bytes);
       this.device.queue.submit([enc.finish()]);
       await staging.mapAsync(GPUMapMode.READ);
       const out = staging.getMappedRange().slice(0);

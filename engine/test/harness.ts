@@ -16,6 +16,7 @@ declare global {
     benchSteps: (n: number, steps: number) => Promise<number>;
     concurrentReads: (n: number, reads: number) => Promise<{ wrong: number; errors: string[] }>;
     nestGuard: () => Promise<{ before: number; after: number; stopped: string }>;
+    cellReads: () => Promise<{ same: boolean; rejected: string }>;
     griddedFields: (input: { meta: ForcingMeta; data: string; cell: { x0: number; y0: number; dx: number; nx: number; ny: number };
       epoch0: number; ramp: number; law: string; times: number[] }) => Promise<string[]>;
   }
@@ -347,6 +348,20 @@ window.nestGuard = async () => {
   const after = (await child.readControl()).bad;
   for (const x of [nest, parent, child]) x.destroy();
   return { before, after, stopped };
+};
+
+// A few cells read back on their own must equal the same cells from a whole-grid read.
+window.cellReads = async () => {
+  const n = 50;
+  const sim = await Simulation.create(device, { nx: n, ny: n, dx: 100, dy: 100, z: new Float32Array(n * n).fill(-10) });
+  sim.setState(new Float32Array(n * n).map((_, k) => Math.sin(k) * 0.3));
+  await sim.runUntil(60, 20);
+  const cells = [0, 7, 1234, n * n - 1, 1234];
+  const [some, all] = await Promise.all([sim.readCells(cells), sim.readState()]);
+  let rejected = '';
+  try { await sim.readCells([n * n]); } catch (e) { rejected = String(e); }
+  sim.destroy();
+  return { same: cells.every((k, i) => some[i] === all.eta[k]), rejected };
 };
 
 window.harnessReady = true;
