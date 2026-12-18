@@ -1,4 +1,4 @@
-All runs from commit f89c6c2 with settings {"cd_cap": 0.002, "cfl": 0.45, "child": "bay", "chunk_s": 120, "drag_law": "garratt_cap", "forcing": "parametric", "manning": 0.022, "min_gauge_depth_m": 3, "parent": "shelf", "quant_s": 300, "ramp_s": 43200}
+All runs from commit d60c5fd with settings {"cd_cap": 0.002, "cfl": 0.45, "child": "bay", "chunk_s": 120, "drag_law": "garratt_cap", "forcing": "parametric", "manning": 0.022, "min_gauge_depth_m": 3, "parent": "shelf", "quant_s": 300, "ramp_s": 43200}
 
 | Storm | Set | Gauges | Mean abs peak error | Tampa Bay abs peak error | Tampa Bay abs lowest-level error | Mean RMSE |
 |---|---|---|---|---|---|---|
