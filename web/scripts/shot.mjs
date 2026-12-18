@@ -19,13 +19,15 @@ const browser = await puppeteer.launch({
   args: ['--enable-unsafe-webgpu', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--no-first-run'],
 });
 const page = await browser.newPage();
-await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+// VIEWPORT=390x844 for a phone-sized page
+const [vw, vh] = (process.env.VIEWPORT ?? '1440x900').split('x').map(Number);
+await page.setViewport({ width: vw, height: vh, deviceScaleFactor: 1 });
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warn') console.error('[page]', m.text().slice(0, 400)); });
 page.on('pageerror', (e) => console.error('[page error]', e.message));
 await page.goto(`http://localhost:${port}/?${query}`);
 for (const h of hours) {
   await page.waitForFunction((x) => (window.simHours ?? 0) >= x, { timeout: 900_000, polling: 500 }, h);
-  const file = join(out, `${query.replace(/[^a-z0-9]+/gi, '_')}_h${h}.png`);
+  const file = join(out, `${query.replace(/[^a-z0-9]+/gi, '_')}${process.env.VIEWPORT ? `_${vw}` : ''}_h${h}.png`);
   await page.screenshot({ path: file });
   console.log(file);
 }

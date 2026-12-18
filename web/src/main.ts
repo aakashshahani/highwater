@@ -105,7 +105,12 @@ async function main() {
       bay: { x: 8_000, y: 4_000, distance: 95_000, pitch: 0.8, yaw: 0.15 },
     };
     const params = new URLSearchParams(location.search);
-    const camera = new Camera(canvas, VIEWS[params.get('view') ?? 'gulf'] ?? VIEWS.gulf);
+    // ?cam=x,y,distance,pitch,yaw (metres from the bay's centre, radians) for an exact view
+    const cam = (params.get('cam') ?? '').split(',').map(Number);
+    const start = cam.length === 5 && cam.every(Number.isFinite)
+      ? { x: cam[0], y: cam[1], distance: cam[2], pitch: cam[3], yaw: cam[4] }
+      : VIEWS[params.get('view') ?? 'gulf'] ?? VIEWS.gulf;
+    const camera = new Camera(canvas, start);
 
     let id = params.get('storm') ?? 'helene-2024';
     if (!STORMS[id]) id = 'helene-2024';
