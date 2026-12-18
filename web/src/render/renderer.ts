@@ -3,6 +3,8 @@
 import SURFACE_WGSL from './surface.wgsl?raw';
 import { type Mat4 } from './math';
 
+const UNIFORM_BYTES = 208;   // surface.wgsl View
+
 export interface DrawGrid {
   nx: number;
   ny: number;
@@ -14,6 +16,9 @@ export interface DrawGrid {
   STATS: GPUBuffer;
   hole?: [number, number, number, number]; // world rect drawn by a finer grid
   light?: Float32Array;   // night-lights brightness per cell (absent: no lights)
+  F: GPUBuffer;           // the grid's forcing: pressure, wind stress x, y, 10 m wind speed
+  /** the coarser grid this one is nested in: near its border the shown surface blends into it */
+  parent?: { U0: GPUBuffer; S: GPUBuffer; originX: number; originY: number; dx: number; nx: number; ny: number };
 }
 
 interface GridDraw {
@@ -34,6 +39,10 @@ export interface FrameStyle {
   showMax: boolean;
   /** how much the outer grid fades when zoomed in (0 = not at all) */
   contextDim?: number;
+  /** camera position, world metres (heights stretched as drawn) */
+  eye: [number, number, number];
+  /** direction to the moon (east, north, up) and its lit fraction; below the horizon: no moonlight */
+  moon: { direction: [number, number, number]; illuminated: number };
 }
 
 export class Renderer {
@@ -115,7 +124,7 @@ export class Renderer {
     if (grid.light && grid.light.length !== n) throw new Error(`lights: ${grid.light.length} values for ${n} cells`);
     const light = this.device.createBuffer({ size: n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.device.queue.writeBuffer(light, 0, grid.light ?? new Float32Array(n));
-    const uniforms = [0, 1].map(() => this.device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })) as [GPUBuffer, GPUBuffer];
+    const uniforms = [0, 1].map(() => this.device.createBuffer({ size: UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })) as [GPUBuffer, GPUBuffer];
     const groups = [this.terrainPipe, this.waterPipe].map((pipe, k) => this.device.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
       entries: [
@@ -124,6 +133,9 @@ export class Renderer {
         { binding: 2, resource: { buffer: grid.U0 } },
         { binding: 3, resource: { buffer: grid.STATS } },
         { binding: 4, resource: { buffer: light } },
+        { binding: 5, resource: { buffer: grid.F } },
+        { binding: 6, resource: { buffer: grid.parent?.U0 ?? grid.U0 } },
+        { binding: 7, resource: { buffer: grid.parent?.S ?? grid.S } },
       ],
     })) as [GPUBindGroup, GPUBindGroup];
     this.draws.push({ grid, index, indexCount: idx.length, uniforms, light, groups });
@@ -152,7 +164,7 @@ export class Renderer {
     const light = normalize([-0.5, 0.6, 0.62]);
     for (const d of this.draws) {
       for (const kind of [0, 1]) {
-        const b = new ArrayBuffer(160);
+        const b = new ArrayBuffer(UNIFORM_BYTES);
         const f = new Float32Array(b);
         const u = new Uint32Array(b);
         f.set(style.viewProj, 0);
@@ -161,6 +173,11 @@ export class Renderer {
         f.set(d.grid.hole ?? [1e12, 1e12, -1e12, -1e12], 24);
         f.set([light[0], light[1], light[2], 0.38], 28);
         f.set([style.time, style.surgeReference, style.exposure, style.contextDim ?? 0], 32);
+        f.set([...style.eye, 0], 36);
+        f.set([...style.moon.direction, style.moon.illuminated], 40);
+        const p = d.grid.parent;
+        f.set(p ? [p.originX, p.originY, p.dx, 1] : [0, 0, 1, 0], 44);
+        u.set(p ? [p.nx, p.ny, 0, 0] : [1, 1, 0, 0], 48);
         this.device.queue.writeBuffer(d.uniforms[kind], 0, b);
       }
     }

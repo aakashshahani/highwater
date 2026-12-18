@@ -21,6 +21,12 @@ const STORMS: Record<string, { name: string; start: string; end: string }> = {
 };
 const MANNING = 0.022;
 const RAMP_S = 12 * 3600;
+// The scene is a styled night at every hour of the storm, so its moon is a fixed one (low in
+// the north-northwest, ahead of the usual views; three-quarters lit), not the real moon, which is often up by day.
+const MOON = (() => {
+  const alt = (24 * Math.PI) / 180, az = (330 * Math.PI) / 180;
+  return { direction: [Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt)] as [number, number, number], illuminated: 0.75 };
+})();
 const NEST_LEAD_S = 120;     // = the nesting sample interval of the validated runs (engine/scripts/hindcast.ts CHUNK)
 
 async function gpu(): Promise<GPUDevice> {
@@ -152,7 +158,10 @@ async function main() {
         bay.x0 + bay.nx * bay.dx - cx - inset, bay.y0 + bay.ny * bay.dx - cy - inset];
       for (const [g, sim, h] of [[shelf, run.shelf, hole], [bay, run.bay, undefined]] as const) {
         const b = sim.buffers;
-        renderer.addGrid({ nx: g.nx, ny: g.ny, dx: g.dx, originX: g.x0 - cx, originY: g.y0 - cy, S: b.S, U0: b.U0, STATS: b.STATS, hole: h, light: g.light });
+        const parent = g === bay ? { U0: run.shelf.buffers.U0, S: run.shelf.buffers.S, originX: shelf.x0 - cx, originY: shelf.y0 - cy,
+          dx: shelf.dx, nx: shelf.nx, ny: shelf.ny } : undefined;
+        renderer.addGrid({ nx: g.nx, ny: g.ny, dx: g.dx, originX: g.x0 - cx, originY: g.y0 - cy, S: b.S, U0: b.U0, STATS: b.STATS,
+          F: b.F, hole: h, light: g.light, parent });
       }
     };
     attach();
@@ -220,7 +229,8 @@ async function main() {
       wind?.update(enc, viewProj, view.distance / 5000, view.distance * 0.0005);
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
-        surgeReference: 0, exposure: 1, time: target, showMax: false,
+        surgeReference: 0, exposure: 1, time: target, showMax: false, eye: view.eye,
+        moon: MOON,
         // zoomed in on the bay, the coarse Gulf grid around it dims to context
         contextDim: 0.45 * Math.min(1, Math.max(0, (400_000 - view.distance) / 250_000)),
       }, enc);

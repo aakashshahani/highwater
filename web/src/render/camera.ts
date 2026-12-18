@@ -76,7 +76,7 @@ export class Camera {
   }
 
   /** Ease toward the target; returns the view matrix and how much to stretch heights. */
-  update(dt: number): { matrix: Mat4; distance: number; verticalScale: number } {
+  update(dt: number): { matrix: Mat4; distance: number; verticalScale: number; eye: [number, number, number] } {
     const k = 1 - Math.exp(-dt * 6);
     const n = this.now, t = this.target;
     n.x += (t.x - n.x) * k;
@@ -85,10 +85,10 @@ export class Camera {
     n.pitch += (t.pitch - n.pitch) * k;
     n.yaw += (t.yaw - n.yaw) * k;
     const horiz = Math.sin(n.pitch) * n.distance;
-    const eye = [n.x + Math.sin(n.yaw) * -horiz, n.y - Math.cos(n.yaw) * horiz, Math.cos(n.pitch) * n.distance];
+    const eye: [number, number, number] = [n.x + Math.sin(n.yaw) * -horiz, n.y - Math.cos(n.yaw) * horiz, Math.cos(n.pitch) * n.distance];
     const up = [Math.sin(n.yaw), Math.cos(n.yaw), 0];
     // Florida is flat: stretch heights more the farther out the view is
     const verticalScale = Math.min(300, 6 + n.distance / 5000);
-    return { matrix: lookAt(eye, [n.x, n.y, 0], up), distance: n.distance, verticalScale };
+    return { matrix: lookAt(eye, [n.x, n.y, 0], up), distance: n.distance, verticalScale, eye };
   }
 }

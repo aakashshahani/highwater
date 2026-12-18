@@ -16,6 +16,10 @@ struct View {
   hole: vec4f,        // world rect covered by a finer grid (x0, y0, x1, y1); skip it
   light: vec4f,       // direction to the light (xyz), ambient
   style: vec4f,       // time, surge reference level, exposure, context dimming (outer grid when zoomed in)
+  eye: vec4f,         // camera position (world, heights stretched as drawn)
+  moon: vec4f,        // direction to the moon (east, north, up), lit fraction of its disc
+  parent: vec4f,      // grid this one is nested in: its cell (0,0) corner (world x, y), dx, 1 if there is one
+  pdims: vec4u,       // that grid's nx, ny
 };
 
 @group(0) @binding(0) var<uniform> V: View;
@@ -23,6 +27,9 @@ struct View {
 @group(0) @binding(2) var<storage, read> U: array<vec4f>;      // eta, hu, hv, -
 @group(0) @binding(3) var<storage, read> STATS: array<vec4f>;  // max eta, t of max, first wet, max speed
 @group(0) @binding(4) var<storage, read> LIGHT: array<f32>;     // night-lights brightness 0..1
+@group(0) @binding(5) var<storage, read> F: array<vec4f>;       // pressure, wind stress x, y, 10 m wind speed
+@group(0) @binding(6) var<storage, read> PU: array<vec4f>;      // parent grid's state (or this grid's)
+@group(0) @binding(7) var<storage, read> PS: array<vec4f>;      // parent grid's bed (or this grid's)
 
 struct Out {
   @builtin(position) clip: vec4f,
@@ -34,6 +41,7 @@ struct Out {
   @location(5) edge: f32,      // 0 at the grid's border, 1 a few dozen cells in
   @location(6) rim: f32,       // the same for the inner grid: 0 at its border, 1 thirty cells in
   @location(7) lit: f32,       // city-light brightness still on (0 once the cell has flooded)
+  @location(8) wind: vec3f,    // 10 m wind speed (m/s), wind stress direction (x, y)
 };
 
 fn cell_index(i: i32, j: i32) -> u32 {
@@ -92,6 +100,15 @@ fn vs(@builtin(vertex_index) vi: u32) -> Out {
   o.ground = z;
   o.surface = eta;
   let border = f32(min(min(i, j), min(i32(V.dims.x) - 1 - i, i32(V.dims.y) - 1 - j)));
+  // a nested grid's surface, as shown, blends into its parent's over its outer 30 cells: the
+  // two models differ there by a few cm (different resolution), and the surge colour is
+  // steep enough to show that as a seam. Only the colour blends; depth and shape do not.
+  if (V.parent.w > 0.5) {
+    let pe = parent_eta(world.xy);
+    if (pe.y > 0.0) { o.surface = mix(pe.x, eta, smoothstep(0.0, 30.0, border)); }
+  }
+  let f = F[k];
+  o.wind = vec3f(f.w, f.y, f.z);
   o.edge = select(1.0, smoothstep(0.0, 40.0, border), V.hole.x < 1e11);  // only the outer grid (the one with a hole) fades
   o.rim = select(smoothstep(0.0, 30.0, border), 1.0, V.hole.x < 1e11);
   // lights go out over ten minutes from when the cell first got wet (-1: never yet)
@@ -99,6 +116,71 @@ fn vs(@builtin(vertex_index) vi: u32) -> Out {
   let out = select(0.0, smoothstep(0.0, 600.0, V.style.x - wet_at), wet_at >= 0.0);
   o.lit = LIGHT[k] * (1.0 - out);
   return o;
+}
+
+// The parent grid's water level at a world point: bilinear over its wet cells (y = weight).
+fn parent_eta(p: vec2f) -> vec2f {
+  let fi = (p.x - V.parent.x) / V.parent.z - 0.5;
+  let fj = (p.y - V.parent.y) / V.parent.z - 0.5;
+  let i0 = i32(floor(fi));
+  let j0 = i32(floor(fj));
+  let a = fi - floor(fi);
+  let b = fj - floor(fj);
+  var sum = 0.0;
+  var wsum = 0.0;
+  for (var c = 0; c < 4; c = c + 1) {
+    let i = clamp(i0 + (c & 1), 0, i32(V.pdims.x) - 1);
+    let j = clamp(j0 + (c >> 1u), 0, i32(V.pdims.y) - 1);
+    let k = u32(j) * V.pdims.x + u32(i);
+    let w = select(1.0 - a, a, (c & 1) == 1) * select(1.0 - b, b, (c >> 1u) == 1);
+    if (PU[k].x - PS[k].x > 0.02 && w > 0.0) {
+      sum = sum + w * PU[k].x;
+      wsum = wsum + w;
+    }
+  }
+  return vec2f(sum / max(wsum, 1e-6), wsum);
+}
+
+fn hash1(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 43758.5453); }
+
+fn value_noise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash1(i), hash1(i + vec2f(1.0, 0.0)), u.x), mix(hash1(i + vec2f(0.0, 1.0)), hash1(i + vec2f(1.0, 1.0)), u.x), u.y);
+}
+
+// Whitecaps: the share of sea covered by breaking waves rises steeply with the wind,
+// W = 3.84e-6 U^3.41 (Monahan & O'Muircheartaigh 1980; U = 10 m wind, m/s). Up close
+// they are streaks drawn along the wind, as many as W says; from far away, their average.
+fn whitecaps(wind: vec3f, p: vec2f, footprint: f32, t: f32) -> f32 {
+  let u = clamp(wind.x, 0.0, 70.0);
+  let cover = clamp(3.84e-6 * pow(max(u, 1e-3), 3.41), 0.0, 1.0);
+  if (cover < 1e-3) { return 0.0; }
+  let d = select(vec2f(1.0, 0.0), normalize(wind.yz), length(wind.yz) > 1e-9);
+  let q = vec2f(dot(p, d) - 0.6 * u * t, dot(p, vec2f(-d.y, d.x)));
+  let n = 0.65 * value_noise(q / vec2f(220.0, 45.0)) + 0.35 * value_noise(q / vec2f(70.0, 18.0) + 17.0);
+  let streaks = smoothstep(1.0 - cover - 0.04, 1.0 - cover + 0.04, n);
+  return mix(streaks, cover, smoothstep(8.0, 30.0, footprint));
+}
+
+// Moonlight on the water: a microfacet highlight whose spread is the sea's slope variance,
+// which Cox and Munk (1954) measured to grow with the wind: s2 = 0.003 + 0.00512 U. Calm
+// water draws a narrow path of light; a storm sea scatters it to nothing. Under the storm's
+// gale-force winds the sky is overcast (its cloud shield): no moon there.
+fn moon_glitter(n: vec3f, vdir: vec3f, wind: vec3f) -> f32 {
+  let l = V.moon.xyz;
+  if (l.z <= 0.0 || V.moon.w <= 0.0) { return 0.0; }
+  let u = clamp(wind.x, 0.0, 70.0);
+  let s2 = 0.003 + 0.00512 * u;
+  let h = normalize(l + vdir);
+  let c = max(dot(n, h), 1e-3);
+  let c2 = c * c;
+  let d = exp(-(1.0 - c2) / (c2 * s2)) / (3.14159265 * s2 * c2 * c2);
+  let fres = 0.02 + 0.98 * pow(1.0 - max(dot(h, vdir), 0.0), 5.0);
+  let spec = d * fres / (4.0 * max(dot(n, vdir), 0.05));
+  let clear = 1.0 - smoothstep(12.0, 17.5, u);
+  return spec * V.moon.w * clear * smoothstep(0.0, 0.08, l.z);
 }
 
 fn in_hole(p: vec2f) -> bool {
@@ -173,13 +255,16 @@ fn dim_at(rim: f32) -> f32 {
 
 @fragment
 fn fs_water(o: Out) -> @location(0) vec4f {
+  // derivatives must come before any discard (uniform control flow)
+  let footprint = max(fwidth(o.world.x), fwidth(o.world.y));
   if (in_hole(o.world.xy) || o.depth <= 0.02) { discard; }
   let h = o.depth;
   let surge = o.surface - V.style.y;
   let n = normalize(o.normal);
   // sea by depth: deep Gulf navy to shelf blue
   var c = mix(vec3f(0.035, 0.11, 0.20), vec3f(0.010, 0.028, 0.065), 1.0 - exp(-h / 25.0));
-  var alpha = clamp(h / 1.5, 0.55, 0.97);
+  // open water is opaque (no ground shows through 1.5 m of sea), the same on both grids
+  var alpha = clamp(h / 1.5, 0.55, 1.0);
   // surge: cyan glowing to white as the sea rises above its normal level
   let rise = clamp(surge / 3.0, 0.0, 1.0);
   let glow = mix(vec3f(0.10, 0.55, 0.95), vec3f(0.90, 0.98, 1.0), rise * rise);
@@ -195,6 +280,15 @@ fn fs_water(o: Out) -> @location(0) vec4f {
   // a little sky in the surface
   let fres = pow(1.0 - max(n.z, 0.0), 3.0);
   c = c + fres * vec3f(0.08, 0.10, 0.14);
+  // whitecaps where the model's wind is strong enough to break waves (open water only)
+  let foam = whitecaps(o.wind, o.world.xy, footprint, V.style.x) * smoothstep(0.5, 3.0, h);
+  c = mix(c, vec3f(0.62, 0.70, 0.78), 0.55 * foam);
+  alpha = max(alpha, 0.55 * foam);
+  // moonlight, tone-mapped so the brightest glints stay below white
+  let vdir = normalize(V.eye.xyz - o.world);
+  let g = moon_glitter(n, vdir, o.wind);
+  c = c + vec3f(0.78, 0.84, 0.95) * (g / (1.0 + g));
+  alpha = max(alpha, min(0.97, g));
   // the inner grid's water is opaque toward its rim, so where the two grids' seas meet no
   // pixel blends two transparent surfaces (that showed as a dotted seam)
   if (V.hole.x > 1e11) { alpha = mix(1.0, alpha, smoothstep(0.0, 6.0, o.rim * 30.0)); }
