@@ -1,0 +1,162 @@
+/// <reference types="@webgpu/types" />
+// highwater: a hurricane's storm surge, computed live on your GPU.
+import { Simulation } from '../../engine/src/engine';
+import { Nest } from '../../engine/src/nest';
+import { StormForcing, type StormAsset } from '../../engine/src/storm';
+import { Camera } from './render/camera';
+import { multiply, perspective } from './render/math';
+import { Renderer } from './render/renderer';
+import { type Grid, loadGrid, loadJSON } from './data';
+import { Hud } from './ui/hud';
+
+const STORMS: Record<string, { name: string; start: string; end: string }> = {
+  'helene-2024': { name: 'Helene', start: '2024-09-25T00:00:00Z', end: '2024-09-27T18:00:00Z' },
+  'milton-2024': { name: 'Milton', start: '2024-10-07T12:00:00Z', end: '2024-10-10T18:00:00Z' },
+  'ian-2022': { name: 'Ian', start: '2022-09-26T12:00:00Z', end: '2022-09-29T18:00:00Z' },
+  'idalia-2023': { name: 'Idalia', start: '2023-08-28T18:00:00Z', end: '2023-08-31T00:00:00Z' },
+};
+const MANNING = 0.022;
+const RAMP_S = 12 * 3600;
+
+async function gpu(): Promise<GPUDevice> {
+  if (!navigator.gpu) throw new Error('This browser has no WebGPU. Chrome, Edge or Safari 26 and later have it.');
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw new Error('No GPU adapter available.');
+  return adapter.requestDevice();
+}
+
+class Run {
+  shelf!: Simulation;
+  bay!: Simulation;
+  stormShelf!: StormForcing;
+  stormBay!: StormForcing;
+  nest!: Nest;
+  epoch0 = 0;
+  duration = 0;
+  t = 0;              // simulated seconds since epoch0
+  stepsShelf = 12;    // steps per frame, adapted from the GPU's time step
+  stepsBay = 16;
+
+  static async start(device: GPUDevice, shelf: Grid, bay: Grid, storm: StormAsset, id: string) {
+    const r = new Run();
+    const info = STORMS[id];
+    r.epoch0 = Date.parse(info.start) / 1000;
+    r.duration = Date.parse(info.end) / 1000 - r.epoch0;
+    const make = (g: Grid, bc: Record<string, 'eta' | 'wall'>) => Simulation.create(device, {
+      nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z: g.z, manning: MANNING,
+      coriolis: g.lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180)), bc,
+    });
+    r.shelf = await make(shelf, { west: 'eta', east: 'eta', south: 'eta', north: 'wall' });
+    r.bay = await make(bay, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' });
+    r.shelf.setState(shelf.z.map((z) => Math.max(0, z)));
+    r.bay.setState(bay.z.map((z) => Math.max(0, z)));
+    r.stormShelf = await StormForcing.attach(device, r.shelf, storm, shelf.lat, shelf.lon, { epoch0: r.epoch0, ramp: RAMP_S });
+    r.stormBay = await StormForcing.attach(device, r.bay, storm, bay.lat, bay.lon, { epoch0: r.epoch0, ramp: RAMP_S, openBoundary: false });
+    r.nest = await Nest.link(device, r.shelf, shelf, r.bay, bay);
+    r.nest.prime(0);
+    return r;
+  }
+
+  /** Advance both grids to time t inside one command buffer: shelf, edge sample, bay. */
+  encode(enc: GPUCommandEncoder, t: number) {
+    this.shelf.encodeUntil(enc, t, this.stepsShelf);
+    this.nest.encodeSample(enc, t);
+    this.bay.encodeUntil(enc, t, this.stepsBay);
+    this.t = t;
+  }
+
+  /** Check, without stalling the frame, how far the GPU got, and size the next batches. */
+  async adapt(target: number) {
+    const [a, b] = await Promise.all([this.shelf.readControl(), this.bay.readControl()]);
+    const fit = (got: { t: number; dt: number }, steps: number) =>
+      got.t < target - 1 ? Math.min(steps * 2, 200) : Math.max(4, Math.ceil(steps * 0.9));
+    this.stepsShelf = fit(a, this.stepsShelf);
+    this.stepsBay = fit(b, this.stepsBay);
+    return { shelf: a, bay: b };
+  }
+
+  destroy() {
+    for (const x of [this.stormShelf, this.stormBay, this.nest, this.shelf, this.bay]) x.destroy();
+  }
+}
+
+async function main() {
+  const hud = new Hud(document.getElementById('hud')!);
+  try {
+    const device = await gpu();
+    hud.status('Loading the Gulf and Tampa Bay');
+    const [shelf, bay] = await Promise.all([loadGrid('shelf'), loadGrid('bay')]);
+    const canvas = document.getElementById('view') as HTMLCanvasElement;
+    const renderer = new Renderer(device, canvas);
+    // the world's centre is the middle of the bay grid, so float32 positions stay precise
+    const cx = bay.x0 + (bay.nx * bay.dx) / 2;
+    const cy = bay.y0 + (bay.ny * bay.dx) / 2;
+    const camera = new Camera(canvas, { x: 0, y: -60_000, distance: 900_000, pitch: 0.45, yaw: 0 });
+
+    let id = new URLSearchParams(location.search).get('storm') ?? 'helene-2024';
+    if (!STORMS[id]) id = 'helene-2024';
+    let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id);
+    const attach = () => {
+      renderer.clearGrids();
+      const hole: [number, number, number, number] = [bay.x0 - cx, bay.y0 - cy, bay.x0 + bay.nx * bay.dx - cx, bay.y0 + bay.ny * bay.dx - cy];
+      for (const [g, sim, h] of [[shelf, run.shelf, hole], [bay, run.bay, undefined]] as const) {
+        const b = sim.buffers;
+        renderer.addGrid({ nx: g.nx, ny: g.ny, dx: g.dx, originX: g.x0 - cx, originY: g.y0 - cy, S: b.S, U0: b.U0, STATS: b.STATS, hole: h });
+      }
+    };
+    attach();
+    hud.ready(Object.entries(STORMS).map(([k, v]) => ({ id: k, name: v.name })), id);
+
+    let playing = true;
+    let speed = 3600;      // simulated seconds per real second
+    let target = 0;
+    let last = performance.now();
+    let frame = 0;
+    let adapting = false;
+    hud.onPlay = () => { playing = !playing; hud.setPlaying(playing); };
+    hud.onSpeed = (s) => { speed = s; };
+    hud.onStorm = async (next) => {
+      if (next === id) return;
+      playing = false;
+      hud.status(`Loading ${STORMS[next].name}`);
+      run.destroy();
+      id = next;
+      run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id);
+      attach();
+      target = 0;
+      playing = true;
+      hud.status('');
+      history.replaceState(null, '', `?storm=${id}`);
+    };
+    hud.setPlaying(true);
+    hud.status('');
+
+    const loop = (now: number) => {
+      const dtReal = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      if (playing) target = Math.min(run.duration, target + speed * dtReal);
+      const enc = device.createCommandEncoder();
+      run.encode(enc, target);
+      const view = camera.update(dtReal);
+      const proj = perspective(0.75, renderer.aspect, view.distance * 0.02, view.distance * 30);
+      renderer.render({
+        viewProj: multiply(proj, view.matrix), verticalScale: view.verticalScale,
+        surgeReference: 0, exposure: 1, time: target, showMax: false,
+      }, enc);
+      device.queue.submit([enc.finish()]);
+      if (++frame % 8 === 0 && !adapting) {
+        adapting = true;
+        run.adapt(target).then((c) => {
+          hud.time(run.epoch0 + c.bay.t, run.duration > 0 ? c.bay.t / run.duration : 0, STORMS[id].name);
+        }).finally(() => { adapting = false; });
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  } catch (e) {
+    hud.error(e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+}
+
+main();

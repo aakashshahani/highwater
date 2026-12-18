@@ -1,0 +1,79 @@
+// The controls and labels over the map. Plain DOM; the map underneath is WebGPU.
+export class Hud {
+  onPlay = () => {};
+  onSpeed = (_s: number) => {};
+  onStorm = (_id: string) => {};
+  private els: Record<string, HTMLElement> = {};
+
+  constructor(root: HTMLElement) {
+    root.innerHTML = `
+      <header class="brand">
+        <div class="name">highwater</div>
+        <div class="sub">a hurricane's storm surge, computed live on your device</div>
+      </header>
+      <div class="clock"><div class="storm" data-el="storm"></div><div class="when" data-el="when"></div>
+        <div class="bar"><div data-el="progress"></div></div></div>
+      <div class="status" data-el="status">Starting</div>
+      <nav class="controls">
+        <div class="storms" data-el="storms"></div>
+        <div class="transport">
+          <button data-el="play" aria-label="Play or pause">Pause</button>
+          <div class="speeds" data-el="speeds"></div>
+        </div>
+      </nav>
+      <footer class="note">Not a forecast. For hurricane decisions, follow the National Hurricane Center and your county's evacuation orders.</footer>`;
+    root.querySelectorAll<HTMLElement>('[data-el]').forEach((e) => { this.els[e.dataset.el!] = e; });
+    this.els.play.addEventListener('click', () => this.onPlay());
+    const speeds: [string, number][] = [['30 min/s', 1800], ['1 h/s', 3600], ['3 h/s', 10800]];
+    for (const [label, s] of speeds) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.className = s === 3600 ? 'on' : '';
+      b.addEventListener('click', () => {
+        this.els.speeds.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
+        b.classList.add('on');
+        this.onSpeed(s);
+      });
+      this.els.speeds.appendChild(b);
+    }
+  }
+
+  ready(storms: { id: string; name: string }[], current: string) {
+    this.els.storms.innerHTML = '';
+    for (const s of storms) {
+      const b = document.createElement('button');
+      b.textContent = s.name;
+      b.className = s.id === current ? 'on' : '';
+      b.addEventListener('click', () => {
+        this.els.storms.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
+        b.classList.add('on');
+        this.onStorm(s.id);
+      });
+      this.els.storms.appendChild(b);
+    }
+  }
+
+  setPlaying(on: boolean) {
+    this.els.play.textContent = on ? 'Pause' : 'Play';
+  }
+
+  time(epochSeconds: number, fraction: number, storm: string) {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    });
+    this.els.storm.textContent = storm;
+    this.els.when.textContent = `${fmt.format(new Date(epochSeconds * 1000))} EDT`;
+    this.els.progress.style.width = `${Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 10}%`;
+  }
+
+  status(text: string) {
+    this.els.status.textContent = text;
+    this.els.status.style.opacity = text ? '1' : '0';
+  }
+
+  error(text: string) {
+    this.els.status.textContent = text;
+    this.els.status.classList.add('error');
+    this.els.status.style.opacity = '1';
+  }
+}
