@@ -23,7 +23,8 @@ export interface Harness {
 export async function openHarness(): Promise<Harness> {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const server: ViteDevServer = await createServer({
-    root, logLevel: 'error', server: { port: 0, strictPort: false }, clearScreen: false,
+    // the project root is allowed so pages can fetch large inputs (forcing files) from data/out
+    root, logLevel: 'error', server: { port: 0, strictPort: false, fs: { allow: [join(root, '..')] } }, clearScreen: false,
   });
   await server.listen();
   const address = server.httpServer?.address();

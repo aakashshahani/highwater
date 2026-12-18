@@ -31,7 +31,9 @@ export interface HindcastInput {
 }
 export interface HindcastOutput { times: number[]; probes: number[][]; etaMax: string; tMax: string; steps: number; ms: number; volume: number[] }
 export interface GridInput { nx: number; ny: number; dx: number; x0: number; y0: number; z: string; lat: string; lon: string; manning: number; probes: number[]; cfl?: number }
-export interface NestedInput { parent: GridInput; child: GridInput; asset: StormAsset; epoch0: number; tEnd: number; every: number; chunk: number; ramp: number; quant?: number }
+export interface NestedInput { parent: GridInput; child: GridInput; asset: StormAsset; epoch0: number; tEnd: number; every: number; chunk: number; ramp: number; quant?: number;
+  /** analysed winds instead of the parametric storm: URLs of the forcing header and data */
+  forcing?: { metaUrl: string; binUrl: string; dragLaw: string; cdCap: number } }
 export interface NestedOutput { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; childTMax: string; steps: [number, number]; ms: number }
 export interface NestTestInput { ratio: number; hump: number; tEnd: number; chunk: number; velocity?: boolean }
 export interface NestTestOutput { parentEta: string; childEta: string; childHu: string; pnx: number; cnx: number; cny: number; ci0: number; cj0: number }
@@ -142,9 +144,19 @@ window.runNested = async (input) => {
   };
   const P = await make(input.parent, { west: 'eta', east: 'eta', south: 'eta', north: 'wall' });
   const C = await make(input.child, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, true);
-  const ps = await StormForcing.attach(device, P.sim, input.asset, P.lat, P.lon, { epoch0: input.epoch0, ramp: input.ramp, quant: input.quant });
-  const cs = await StormForcing.attach(device, C.sim, input.asset, C.lat, C.lon,
-    { epoch0: input.epoch0, ramp: input.ramp, quant: input.quant, openBoundary: false });
+  let ps: { destroy(): void };
+  let cs: { destroy(): void };
+  if (input.forcing) {
+    const meta = (await (await fetch(input.forcing.metaUrl)).json()) as ForcingMeta;
+    const data = new Float32Array(await (await fetch(input.forcing.binUrl)).arrayBuffer());
+    const common = { epoch0: input.epoch0, ramp: input.ramp, dragLaw: input.forcing.dragLaw as 'garratt_cap' | 'zijlema2012', cdCap: input.forcing.cdCap };
+    ps = await GriddedForcing.attach(device, P.sim, meta, data, { ...common, cellX0: input.parent.x0, cellY0: input.parent.y0, cellDx: input.parent.dx });
+    cs = await GriddedForcing.attach(device, C.sim, meta, data, { ...common, cellX0: input.child.x0, cellY0: input.child.y0, cellDx: input.child.dx, openBoundary: false });
+  } else {
+    ps = await StormForcing.attach(device, P.sim, input.asset, P.lat, P.lon, { epoch0: input.epoch0, ramp: input.ramp, quant: input.quant });
+    cs = await StormForcing.attach(device, C.sim, input.asset, C.lat, C.lon,
+      { epoch0: input.epoch0, ramp: input.ramp, quant: input.quant, openBoundary: false });
+  }
   const geom = (g: GridInput) => ({ x0: g.x0, y0: g.y0, dx: g.dx, nx: g.nx, ny: g.ny });
   const nest = await Nest.link(device, P.sim, geom(input.parent), C.sim, geom(input.child));
   nest.prime(0);

@@ -30,6 +30,8 @@ const PARENT = process.env.PARENT ?? 'shelf';
 const QUANT = Number(process.env.QUANT ?? 300);   // storm forcing refresh, s
 const CFL = Number(process.env.CFL ?? 0.45);
 const CHUNK = Number(process.env.CHUNK ?? 120);   // nesting sample interval, s
+// FORCING=hrrr: drive both grids with NOAA HRRR analyses instead of the parametric storm
+const FORCING = process.env.FORCING ?? 'parametric';
 const RAMP_S = 12 * 3600; // the storm fades in over 12 h so the sea doesn't ring at the start
 
 const epoch = (s: string) => Date.parse(s.endsWith('Z') ? s : `${s}Z`) / 1000;
@@ -125,6 +127,11 @@ if (grids.length === 1) {
   const r = (await harness.page.evaluate((input) => window.runNested(input), {
     parent: gridInput(shelf, 0), child: gridInput(grids[1], 1), asset, epoch0: t0, tEnd: t1 - t0,
     every: 600, chunk: CHUNK, ramp: RAMP_S, quant: QUANT,
+    forcing: FORCING === 'hrrr' ? {
+      metaUrl: `/@fs/${join(ROOT, 'data/out/forcing', `${storm}.json`).replace(/\\/g, '/')}`,
+      binUrl: `/@fs/${join(ROOT, 'data/out/forcing', `${storm}.bin`).replace(/\\/g, '/')}`,
+      dragLaw: asset.params.drag_law ?? 'garratt_cap', cdCap: asset.params.cd_cap,
+    } : undefined,
   } as never)) as { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; steps: number[]; ms: number };
   // put each gauge's series back in gauge order
   const iters = [r.parent[Symbol.iterator](), r.child[Symbol.iterator]()];
@@ -176,10 +183,11 @@ const stamp = {
   commit: git('rev-parse --short HEAD'),
   dirty: sourceDirty,
   settings: { manning: MANNING, ramp_s: RAMP_S, cd_cap: asset.params.cd_cap, drag_law: asset.params.drag_law ?? 'garratt_cap', quant_s: QUANT, cfl: CFL, chunk_s: CHUNK,
-              parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH },
+              parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH, forcing: FORCING },
   inputs: Object.fromEntries([
     ...grids.map((g) => [`grid:${g.meta.name}`, fingerprint(`data/out/web/${g.meta.name}.bin`)]),
     ['storm', fingerprint(`data/out/storms/${storm}.json`)],
+    ...(FORCING === 'hrrr' ? [['forcing', fingerprint(`data/out/forcing/${storm}.bin`)]] : []),
     ['gauges', fingerprint(`data/out/gauges/${storm}.json`)],
   ]),
   made: new Date().toISOString(),
