@@ -4,7 +4,8 @@
 // otherwise, and that driver has frozen the machine under load before: always
 // force the NVIDIA GPU, and never run more than one browser at a time.
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { createServer, type ViteDevServer } from 'vite';
 
@@ -20,7 +21,7 @@ export interface Harness {
 }
 
 export async function openHarness(): Promise<Harness> {
-  const root = join(__dirname, '..');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const server: ViteDevServer = await createServer({
     root, logLevel: 'error', server: { port: 0, strictPort: false }, clearScreen: false,
   });

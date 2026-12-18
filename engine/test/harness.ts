@@ -8,6 +8,7 @@ declare global {
     adapterInfo: string;
     runFixture: (fx: FixtureInput) => Promise<FixtureOutput>;
     stormFields: (input: StormInput) => Promise<string[]>;
+    runHindcast: (input: HindcastInput) => Promise<HindcastOutput>;
   }
 }
 
@@ -17,6 +18,11 @@ export interface FixtureInput {
   z: string; eta0: string; hu0: string; hv0: string; forcing: Record<string, string>; bndEta?: number;
 }
 export interface StormInput { asset: StormAsset; epoch0: number; nx: number; ny: number; lat: string; lon: string; times: number[] }
+export interface HindcastInput {
+  nx: number; ny: number; dx: number; z: string; lat: string; lon: string; manning: number;
+  bc: Record<string, Edge>; asset: StormAsset; epoch0: number; tEnd: number; every: number; probes: number[];
+}
+export interface HindcastOutput { times: number[]; probes: number[][]; etaMax: string; tMax: string; steps: number; ms: number }
 export interface FixtureOutput { eta: string; hu: string; hv: string; t: number; steps: number; ms: number }
 
 const f32 = (s: string) => new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
@@ -71,6 +77,38 @@ window.stormFields = async (input) => {
   storm.destroy();
   sim.destroy();
   return out;
+};
+
+// A storm replay: water level at probe cells every `every` seconds, and the max surface.
+window.runHindcast = async (input) => {
+  const n = input.nx * input.ny;
+  const z = f32(input.z);
+  const lat = f32(input.lat);
+  const coriolis = lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180));
+  const sim = await Simulation.create(device, {
+    nx: input.nx, ny: input.ny, dx: input.dx, dy: input.dx, z, manning: input.manning, coriolis, bc: input.bc,
+  });
+  const storm = await StormForcing.attach(device, sim, input.asset, lat, f32(input.lon), { epoch0: input.epoch0 });
+  sim.setState(z.map((zz) => Math.max(0, zz)));
+  const times: number[] = [];
+  const probes: number[][] = input.probes.map(() => []);
+  const t0 = performance.now();
+  let steps = 0;
+  for (let t = input.every; t <= input.tEnd + 1e-6; t += input.every) {
+    const c = await sim.runUntil(t, 200);
+    steps = c.steps;
+    const state = await sim.readState();
+    times.push(c.t);
+    input.probes.forEach((k, i) => probes[i].push(state.eta[k]));
+  }
+  const stats = await sim.readStats();
+  const etaMax = new Float32Array(n);
+  const tMax = new Float32Array(n);
+  for (let k = 0; k < n; k++) { etaMax[k] = stats[4 * k]; tMax[k] = stats[4 * k + 1]; }
+  const ms = performance.now() - t0;
+  storm.destroy();
+  sim.destroy();
+  return { times, probes, etaMax: b64(etaMax), tMax: b64(tMax), steps, ms };
 };
 
 window.harnessReady = true;
