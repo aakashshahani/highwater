@@ -42,7 +42,9 @@ export class Renderer {
   private draws: GridDraw[] = [];
   private depth?: GPUTexture;
   private msaa?: GPUTexture;
-  private sampleCount = 4;
+  readonly sampleCount = 4;
+  /** extra draws after the water (wind streaks), in the same render pass */
+  extras: ((pass: GPURenderPassEncoder) => void)[] = [];
 
   constructor(device: GPUDevice, canvas: HTMLCanvasElement) {
     this.device = device;
@@ -167,6 +169,7 @@ export class Renderer {
         pass.drawIndexed(d.indexCount);
       }
     }
+    for (const draw of this.extras) draw(pass);
     pass.end();
   }
 }

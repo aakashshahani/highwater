@@ -6,6 +6,7 @@ import { StormForcing, type StormAsset } from '../../engine/src/storm';
 import { Camera } from './render/camera';
 import { multiply, perspective } from './render/math';
 import { Renderer } from './render/renderer';
+import { WindStreaks } from './render/wind';
 import { type Grid, loadGrid, loadJSON } from './data';
 import { Hud } from './ui/hud';
 import { type GaugeMark, Overlay, type TrackPoint } from './ui/overlay';
@@ -108,8 +109,14 @@ async function main() {
     let id = params.get('storm') ?? 'helene-2024';
     if (!STORMS[id]) id = 'helene-2024';
     let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id);
+    let wind: WindStreaks | null = null;
+    const particles = /iPhone|iPad|Android/.test(navigator.userAgent) ? 16_384 : 65_536;
     const attach = () => {
       renderer.clearGrids();
+      wind = new WindStreaks(device, renderer.format, {
+        F: run.shelf.buffers.F, nx: shelf.nx, ny: shelf.ny, dx: shelf.dx, originX: shelf.x0 - cx, originY: shelf.y0 - cy,
+      }, particles, renderer.sampleCount);
+      renderer.extras = [(pass) => wind?.draw(pass)];
       const hole: [number, number, number, number] = [bay.x0 - cx, bay.y0 - cy, bay.x0 + bay.nx * bay.dx - cx, bay.y0 + bay.ny * bay.dx - cy];
       for (const [g, sim, h] of [[shelf, run.shelf, hole], [bay, run.bay, undefined]] as const) {
         const b = sim.buffers;
@@ -175,6 +182,7 @@ async function main() {
       const proj = perspective(0.75, renderer.aspect, view.distance * 0.02, view.distance * 30);
       const viewProj = multiply(proj, view.matrix);
       overlay.draw(viewProj, track, simT, gauges, view.distance);
+      wind?.update(enc, viewProj, view.distance / 4000, view.distance * 0.0012);
       renderer.render({
         viewProj, verticalScale: view.verticalScale,
         surgeReference: 0, exposure: 1, time: target, showMax: false,
