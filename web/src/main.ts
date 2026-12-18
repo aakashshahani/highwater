@@ -15,6 +15,7 @@ import { toUTM17 } from './geo';
 import { chapters, Story, type StoryData } from './story/story';
 import { WhatIfPanel, type WhatIfGauge } from './whatif/panel';
 import { shiftStorm } from './whatif/shift';
+import { Lab } from './ui/lab';
 import { clockText, trackAt } from './story/track';
 
 const STORMS: Record<string, { name: string; start: string; end: string }> = {
@@ -35,13 +36,14 @@ const MOON = (() => {
 const STORY_FROM: Record<string, number> = { 'helene-2024': 36, 'milton-2024': 56 };
 const NEST_LEAD_S = 120;     // = the nesting sample interval of the validated runs (engine/scripts/hindcast.ts CHUNK)
 
-async function gpu(): Promise<GPUDevice> {
+async function gpu(): Promise<{ device: GPUDevice; name: string }> {
   if (!navigator.gpu) throw new Error('This browser has no WebGPU. Chrome, Edge or Safari 26 and later have it.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('No GPU adapter available.');
   const device = await adapter.requestDevice();
   device.addEventListener('uncapturederror', (e) => console.error('WebGPU:', (e as GPUUncapturedErrorEvent).error.message));
-  return device;
+  const i = adapter.info;
+  return { device, name: [i?.vendor, i?.architecture, i?.description].filter(Boolean).join(' ') || 'GPU' };
 }
 
 class Run {
@@ -59,8 +61,8 @@ class Run {
   stepsShelf = 12;
   stepsBay = 40;
   cycles = 1;
-  private dtShelf = 0;    // last time step each grid took (a grid held at a limit reports 0)
-  private dtBay = 0;
+  dtShelf = 0;    // last time step each grid took (a grid held at a limit reports 0)
+  dtBay = 0;
 
   static async start(device: GPUDevice, shelf: Grid, bay: Grid, storm: StormAsset, id: string, from?: Checkpoint) {
     const r = new Run();
@@ -114,8 +116,10 @@ class Run {
     const [a, b] = await Promise.all([this.shelf.readControl(), this.bay.readControl()]);
     this.shelf.check(a);  // throws on any impossible state; the loop stops and says so
     this.bay.check(b);
-    if (a.dt > 0) this.dtShelf = a.dt;
-    if (b.dt > 0) this.dtBay = b.dt;
+    // each grid's free time step: dt itself reads 0 while a grid waits at its limit, which the
+    // bay does at the end of nearly every frame
+    if (a.freeDt > 0) this.dtShelf = a.freeDt;
+    if (b.freeDt > 0) this.dtBay = b.freeDt;
     // enough steps for each grid to cover one sample interval per round (a few spare: the
     // time step changes); steps beyond a limit do nothing but still cost a pass
     if (this.dtShelf > 0) this.stepsShelf = Math.min(200, Math.ceil(NEST_LEAD_S / this.dtShelf * 1.1) + 1);
@@ -133,7 +137,7 @@ class Run {
 async function main() {
   const hud = new Hud(document.getElementById('hud')!);
   try {
-    const device = await gpu();
+    const { device, name: gpuName } = await gpu();
     hud.status('Loading the Gulf and Tampa Bay');
     const [shelf, bay] = await Promise.all([loadGrid('shelf'), loadGrid('bay')]);
     const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -319,8 +323,10 @@ async function main() {
       camera.flyTo(VIEWS.bay);
     }
 
+    const lab = new Lab(gpuName, params.has('lab'));
     const loop = (now: number) => {
       const dtReal = Math.min((now - last) / 1000, 0.1);
+      lab.frame((now - last) / 1000);
       last = now;
       if (panel) {
         const gs = panel.gauges;
@@ -379,6 +385,7 @@ async function main() {
         r.adapt(target).then((c) => {
           if (r !== run) return;   // the story switched storms while this was in flight
           simT = Math.min(c.bay.t, c.shelf.t);
+          lab.sample(simT, r.dtShelf, r.dtBay, c.bay.steps);
           hud.time(run.epoch0 + simT, run.duration > 0 ? simT / run.duration : 0, STORMS[id].name);
         }).catch((e) => {
           playing = false;
