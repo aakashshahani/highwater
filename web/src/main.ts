@@ -8,7 +8,7 @@ import { multiply, perspective } from './render/math';
 import { Renderer } from './render/renderer';
 import { WindStreaks } from './render/wind';
 import { EyeMarker } from './render/eye';
-import { type Grid, loadGrid, loadJSON } from './data';
+import { type Checkpoint, type Grid, loadCheckpoint, loadGrid, loadJSON } from './data';
 import { Hud } from './ui/hud';
 import { type GaugeMark, Overlay, type TrackPoint } from './ui/overlay';
 import { toUTM17 } from './geo';
@@ -56,7 +56,7 @@ class Run {
   private dtShelf = 0;    // last time step each grid took (a grid held at a limit reports 0)
   private dtBay = 0;
 
-  static async start(device: GPUDevice, shelf: Grid, bay: Grid, storm: StormAsset, id: string) {
+  static async start(device: GPUDevice, shelf: Grid, bay: Grid, storm: StormAsset, id: string, from?: Checkpoint) {
     const r = new Run();
     const info = STORMS[id];
     r.epoch0 = Date.parse(info.start) / 1000;
@@ -69,8 +69,17 @@ class Run {
     });
     r.shelf = await make(shelf, { west: 'radiate', east: 'radiate', south: 'radiate', north: 'wall' });
     r.bay = await make(bay, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, true);
-    r.shelf.setState(shelf.z.map((z) => Math.max(0, z)));
-    r.bay.setState(bay.z.map((z) => Math.max(0, z)));
+    if (from) {
+      // resume where the saved run was; the nest's samples fall on the same marks after it
+      if (from.storm !== id || from.t % NEST_LEAD_S !== 0) throw new Error(`checkpoint for ${from.storm} at ${from.t} s cannot start ${id}`);
+      for (const [sim, s] of [[r.shelf, from.shelf], [r.bay, from.bay]] as const) {
+        sim.setState(s.eta, s.hu, s.hv, from.t);
+        sim.setStats(s.stats);
+      }
+    } else {
+      r.shelf.setState(shelf.z.map((z) => Math.max(0, z)));
+      r.bay.setState(bay.z.map((z) => Math.max(0, z)));
+    }
     r.stormShelf = await StormForcing.attach(device, r.shelf, storm, shelf.lat, shelf.lon, { epoch0: r.epoch0, ramp: RAMP_S });
     r.stormBay = await StormForcing.attach(device, r.bay, storm, bay.lat, bay.lon, { epoch0: r.epoch0, ramp: RAMP_S, openBoundary: false });
     // the shelf may run at most one sample interval past what the bay has caught up to, so
@@ -138,7 +147,10 @@ async function main() {
 
     let id = params.get('storm') ?? 'helene-2024';
     if (!STORMS[id]) id = 'helene-2024';
-    let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id);
+    // ?from=<hour>: start from the saved model state at that hour of the storm (story mode)
+    const fromHour = params.has('from') ? Number(params.get('from')) : NaN;
+    const checkpoint = Number.isFinite(fromHour) ? await loadCheckpoint(id, fromHour, shelf, bay) : undefined;
+    let run = await Run.start(device, shelf, bay, await loadJSON<StormAsset>(`storms/${id}.json`), id, checkpoint);
     let wind: WindStreaks | null = null;
     let eye: EyeMarker | null = null;
     const particles = /iPhone|iPad|Android/.test(navigator.userAgent) ? 16_384 : 65_536;
@@ -166,7 +178,9 @@ async function main() {
     };
     attach();
     // dev builds only: the live run, for inspection scripts (scripts/*.mjs)
-    if (import.meta.env.DEV) Object.assign(window, { __hw: { get run() { return run; }, shelf, bay, pause: () => { playing = false; } } });
+    if (import.meta.env.DEV) {
+      Object.assign(window, { __hw: { get run() { return run; }, shelf, bay, pause: () => { playing = false; }, stopAt: (t: number) => { stopAt = t; } } });
+    }
     const overlay = new Overlay(document.getElementById('overlay') as HTMLCanvasElement);
     let track: TrackPoint[] = [];
     let gauges: GaugeMark[] = [];
@@ -187,8 +201,9 @@ async function main() {
 
     let playing = true;
     let speed = Number(params.get('speed') ?? 3600);  // simulated seconds per real second
-    let target = 0;
-    let simT = 0;          // where the GPU actually is (read back every few frames)
+    let target = checkpoint?.t ?? 0;
+    let simT = target;     // where the GPU actually is (read back every few frames)
+    let stopAt = Infinity; // dev scripts: hold playback at this time (s)
     let last = performance.now();
     let frame = 0;
     let adapting = false;
@@ -216,7 +231,7 @@ async function main() {
     const loop = (now: number) => {
       const dtReal = Math.min((now - last) / 1000, 0.1);
       last = now;
-      if (playing) target = Math.min(run.duration, target + speed * dtReal);
+      if (playing) target = Math.min(run.duration, stopAt, target + speed * dtReal);
       // never ask for more than the GPU can deliver: keep within half a second of play
       target = Math.min(target, simT + speed * 0.5);
       const enc = device.createCommandEncoder();

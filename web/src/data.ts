@@ -42,3 +42,30 @@ export async function loadGrid(name: string): Promise<Grid> {
   const { layout: _, ...head } = meta;
   return { name, ...head, z: need('z'), lat: need('lat'), lon: need('lon'), light: layer('light') };
 }
+
+/** The full model state of both grids at one moment of a storm, saved by the same code
+ * (web/scripts/checkpoint.mjs) so a story can start there and compute on from it. */
+export interface Checkpoint {
+  storm: string;
+  t: number;                 // seconds since the storm window's start
+  shelf: { eta: Float32Array; hu: Float32Array; hv: Float32Array; stats: Float32Array };
+  bay: { eta: Float32Array; hu: Float32Array; hv: Float32Array; stats: Float32Array };
+}
+
+export async function loadCheckpoint(storm: string, hour: number, shelf: Grid, bay: Grid): Promise<Checkpoint> {
+  const name = `checkpoints/${storm}_h${hour}`;
+  const meta = await loadJSON<{ storm: string; t: number; shelf: { nx: number; ny: number }; bay: { nx: number; ny: number }; layout: string[] }>(`${name}.json`);
+  if (meta.storm !== storm || meta.t !== hour * 3600) throw new Error(`${name}: holds ${meta.storm} at ${meta.t} s`);
+  for (const [g, m] of [[shelf, meta.shelf], [bay, meta.bay]] as const) {
+    if (g.nx !== m.nx || g.ny !== m.ny) throw new Error(`${name}: made for a ${m.nx}x${m.ny} ${g.name} grid, not ${g.nx}x${g.ny}`);
+  }
+  const r = await fetch(`${BASE}${name}.bin`);
+  if (!r.ok) throw new Error(`could not load ${name}.bin (${r.status})`);
+  const all = new Float32Array(await r.arrayBuffer());
+  const ns = shelf.nx * shelf.ny, nb = bay.nx * bay.ny;
+  if (all.length !== 7 * (ns + nb)) throw new Error(`${name}.bin: ${all.length} values, expected ${7 * (ns + nb)}`);
+  let at = 0;
+  const take = (n: number) => all.subarray(at, (at += n));
+  const grid = (n: number) => ({ eta: take(n), hu: take(n), hv: take(n), stats: take(4 * n) });
+  return { storm, t: meta.t, shelf: grid(ns), bay: grid(nb) };
+}
