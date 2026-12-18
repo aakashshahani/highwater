@@ -36,6 +36,8 @@ export interface StormOptions {
   pAmbient?: number;
   /** seconds over which the storm fades in from rest (raised cosine); 0 = no ramp */
   ramp?: number;
+  /** set open ("eta") edges to the inverse barometer; false when a parent grid sets them */
+  openBoundary?: boolean;
 }
 
 export function decodeF32(b64: string): Float32Array {
@@ -52,6 +54,7 @@ export class StormForcing {
   private pipes: Record<string, GPUComputePipeline> = {};
   private groups: Record<string, GPUBindGroup> = {};
   private stateBuf!: GPUBuffer;
+  private openBoundary = true;
 
   private constructor(sim: Simulation, device: GPUDevice) {
     this.sim = sim;
@@ -62,6 +65,7 @@ export class StormForcing {
   static async attach(device: GPUDevice, sim: Simulation, storm: StormAsset, lat: Float64Array | Float32Array,
                       lon: Float64Array | Float32Array, opts: StormOptions): Promise<StormForcing> {
     const s = new StormForcing(sim, device);
+    s.openBoundary = opts.openBoundary ?? true;
     await s.build(storm, lat, lon, opts);
     sim.setForcingFlags({ wind: true, pressure: true });
     sim.preStage.push((pass) => s.encode(pass));
@@ -131,7 +135,9 @@ export class StormForcing {
   encode(pass: GPUComputePassEncoder) {
     const cells = this.sim.nx * this.sim.ny;
     const edges = 2 * (this.sim.nx + this.sim.ny);
-    for (const [name, groups] of [['storm_state', 1], ['storm_fields', Math.ceil(cells / 256)], ['boundary_ib', Math.ceil(edges / 256)]] as const) {
+    const passes: [string, number][] = [['storm_state', 1], ['storm_fields', Math.ceil(cells / 256)]];
+    if (this.openBoundary) passes.push(['boundary_ib', Math.ceil(edges / 256)]);
+    for (const [name, groups] of passes) {
       pass.setPipeline(this.pipes[name]);
       pass.setBindGroup(0, this.groups[name]);
       pass.dispatchWorkgroups(groups);

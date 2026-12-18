@@ -244,15 +244,25 @@ export class Simulation {
     return { params: this.params, ctl: this.ctl, U0: this.U0, S: this.S, F: this.F, BND: this.BND };
   }
 
-  /** Step until t_end (seconds), checking progress every `batch` steps. */
-  async runUntil(tEnd: number, batch = 200, onProgress?: (t: number, steps: number) => void) {
+  private last = { t: 0, dt: 0 };
+
+  /** Step until t_end (seconds), checking progress every `batch` steps. With batch
+   * 'auto', each submit holds about as many steps as the last time step suggests
+   * (short chunks, as in nesting, then waste no dispatches on finished steps). */
+  async runUntil(tEnd: number, batch: number | 'auto' = 200, onProgress?: (t: number, steps: number) => void) {
     this.tEnd = tEnd;
     this.writeParams();
     for (;;) {
+      let count = typeof batch === 'number' ? batch : 8;
+      if (batch === 'auto' && this.last.dt > 0) {
+        count = Math.min(400, Math.max(2, Math.ceil(((tEnd - this.last.t) / this.last.dt) * 1.15) + 1));
+      }
       const enc = this.device.createCommandEncoder();
-      this.encodeSteps(enc, batch);
+      this.encodeSteps(enc, count);
       this.device.queue.submit([enc.finish()]);
       const c = await this.readControl();
+      if (c.dt > 0) this.last = { t: c.t, dt: c.dt };
+      else this.last.t = c.t;
       onProgress?.(c.t, c.steps);
       if (c.t >= tEnd - 1e-6 * Math.max(1, Math.abs(tEnd)) || c.dt === 0) return c;
     }
