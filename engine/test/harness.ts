@@ -2,6 +2,7 @@
 import { Simulation, type Edge } from '../src/engine';
 import { StormForcing, type StormAsset } from '../src/storm';
 import { Nest } from '../src/nest';
+import { GriddedForcing, type ForcingMeta } from '../src/gridded';
 
 declare global {
   interface Window {
@@ -12,6 +13,8 @@ declare global {
     runHindcast: (input: HindcastInput) => Promise<HindcastOutput>;
     runNested: (input: NestedInput) => Promise<NestedOutput>;
     nestTest: (input: NestTestInput) => Promise<NestTestOutput>;
+    griddedFields: (input: { meta: ForcingMeta; data: string; cell: { x0: number; y0: number; dx: number; nx: number; ny: number };
+      epoch0: number; ramp: number; law: string; times: number[] }) => Promise<string[]>;
   }
 }
 
@@ -211,6 +214,30 @@ window.nestTest = async (input) => {
   const c = await child.readState();
   for (const x of [nest, parent, child]) x.destroy();
   return { parentEta: b64(p.eta), childEta: b64(c.eta), childHu: b64(c.hu), pnx, cnx, cny, ci0, cj0 };
+};
+
+// Gridded forcing only (no flow): F at each requested run time.
+window.griddedFields = async (input) => {
+  const c = input.cell;
+  const n = c.nx * c.ny;
+  const sim = await Simulation.create(device, { nx: c.nx, ny: c.ny, dx: c.dx, dy: c.dx, z: new Float32Array(n).fill(-50) });
+  const g = await GriddedForcing.attach(device, sim, input.meta, f32(input.data), {
+    epoch0: input.epoch0, cellX0: c.x0, cellY0: c.y0, cellDx: c.dx, ramp: input.ramp,
+    dragLaw: input.law as 'garratt_cap' | 'zijlema2012', cdCap: 0.002,
+  });
+  const out: string[] = [];
+  for (const t of input.times) {
+    sim.setState(new Float32Array(n), undefined, undefined, t);
+    const enc = device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    g.encode(pass);
+    pass.end();
+    device.queue.submit([enc.finish()]);
+    out.push(b64(new Float32Array(await sim.read(sim.F, n * 16))));
+  }
+  g.destroy();
+  sim.destroy();
+  return out;
 };
 
 window.harnessReady = true;

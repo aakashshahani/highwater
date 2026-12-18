@@ -5,7 +5,7 @@ open-sea wind, which is what the model computes. Buoy wind is an 8-minute mean (
 2-minute) at the anemometer's height; it is brought to 10 m with a neutral log profile
 over the sea (roughness 0.0002 m), and compared with the model's 10 m, 10-minute wind.
 
-    python validate/winds_buoys.py      -> validate/out/winds_buoys.json
+    python validate/winds_buoys.py [parametric|hrrr]   -> validate/out/winds_buoys_<source>.json
 """
 from __future__ import annotations
 
@@ -72,10 +72,47 @@ def to_10m(speed, height):
     return speed * np.log(10.0 / Z0_SEA) / np.log(height / Z0_SEA)
 
 
+class HrrrWind:
+    """HRRR 10 m wind speed at a point and time, from data/out/forcing/<storm>.npz."""
+
+    def __init__(self, storm: str):
+        from pyproj import Transformer
+        f = np.load(ROOT / "data/out/forcing" / f"{storm}.npz")
+        self.meta = json.loads(str(f["meta"]))
+        self.data = f["data"]
+        self.t0 = epoch(self.meta["start"][:16])
+        self.to_utm = Transformer.from_crs("EPSG:4326", "EPSG:26917", always_xy=True)
+
+    def __call__(self, t: float, lat: float, lon: float) -> float:
+        m = self.meta
+        x, y = self.to_utm.transform(lon, lat)
+        fi, fj = (x - m["x0"]) / m["dx"], (y - m["y0"]) / m["dx"]
+        i0, j0 = int(fi), int(fj)
+        wi, wj = fi - i0, fj - j0
+        h = (t - self.t0) / 3600.0
+        if h < 0 or h > m["hours"] - 1:
+            return float("nan")
+        k0 = int(h)
+        k1 = min(k0 + 1, m["hours"] - 1)
+        wt = h - k0
+
+        def speed(k):
+            u, v = self.data[k, 1], self.data[k, 2]
+            sp = np.hypot(u, v)
+            return ((1 - wi) * (1 - wj) * sp[j0, i0] + wi * (1 - wj) * sp[j0, i0 + 1]
+                    + (1 - wi) * wj * sp[j0 + 1, i0] + wi * wj * sp[j0 + 1, i0 + 1])
+        return float((1 - wt) * speed(k0) + wt * speed(k1))
+
+
 def main():
+    source = sys.argv[1] if len(sys.argv) > 1 else "parametric"
     report = {}
     for storm, (start, end) in WINDOWS.items():
+        if source == "hrrr" and not (ROOT / "data/out/forcing" / f"{storm}.npz").exists():
+            print(f"{storm}: no HRRR forcing built yet")
+            continue
         track = Track(json.loads((ROOT / "data/out/tracks" / f"{storm}.json").read_text())["fixes"], StormParams())
+        hrrr = HrrrWind(storm) if source == "hrrr" else None
         t0, t1 = epoch(start), epoch(end)
         rows = []
         for sid, (name, la, lo, hgt) in STATIONS.items():
@@ -88,8 +125,14 @@ def main():
                 print(f"{storm:12s} {name:24s} {len(data)} records in the window (sensor out?)")
                 continue
             obs = to_10m(data[:, 2], hgt)
-            mod = np.array([float(np.hypot(*fields(track.at(t), np.array([la]), np.array([lo]), track.params)[1:3]).ravel()[0])
-                            for t in data[:, 0]])
+            if hrrr is not None:
+                mod = np.array([hrrr(t, la, lo) for t in data[:, 0]])
+            else:
+                mod = np.array([float(np.hypot(*fields(track.at(t), np.array([la]), np.array([lo]), track.params)[1:3]).ravel()[0])
+                                for t in data[:, 0]])
+            keep = np.isfinite(mod)
+            data, mod = data[keep], mod[keep]
+            obs = obs[keep]
             strong = obs > 10
             rows.append({"id": sid, "name": name, "n": len(data), "obs_peak": float(obs.max()), "model_peak": float(mod.max()),
                          "bias": float(np.mean(mod - obs)), "rmse": float(np.sqrt(np.mean((mod - obs) ** 2))),
@@ -99,7 +142,7 @@ def main():
             print(f"{storm:12s} {name:24s} peak obs {r['obs_peak']:5.1f} model {r['model_peak']:5.1f} | bias {r['bias']:+5.1f} | "
                   f"rmse {r['rmse']:4.1f} | model/obs above 10 m/s {ratio}")
         report[storm] = rows
-    (ROOT / "validate/out/winds_buoys.json").write_text(json.dumps(report, indent=1))
+    (ROOT / "validate/out" / f"winds_buoys_{source}.json").write_text(json.dumps(report, indent=1))
 
 
 if __name__ == "__main__":

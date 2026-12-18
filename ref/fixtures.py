@@ -137,7 +137,38 @@ def storm_fixture(drag_law: str = "garratt_cap", name: str = "storm_helene"):
     print(f"{name}: 40x30 points, 3 times, {drag_law}")
 
 
+def gridded_fixture():
+    """Gridded hourly forcing (synthetic, smooth) sampled by a simulation grid, for the GPU's parity test."""
+    from ref.gridded import gridded_fields
+    from ref.storm import StormParams
+
+    rng = np.random.default_rng(3)
+    meta = {"x0": 100000.0, "y0": 3000000.0, "dx": 10000.0, "nx": 12, "ny": 10, "hours": 4, "start": "2024-09-26T00:00:00"}
+    jj, ii = np.mgrid[0:10, 0:12]
+    data = np.empty((4, 3, 10, 12), np.float32)
+    for k in range(4):
+        data[k, 0] = 101000 - 3000 * np.exp(-((ii - 5 - k) ** 2 + (jj - 4) ** 2) / 8.0) + rng.normal(0, 5, (10, 12))
+        data[k, 1] = 20 * np.sin(jj / 3.0 + k) + rng.normal(0, 0.5, (10, 12))
+        data[k, 2] = 25 * np.cos(ii / 4.0 - k) + rng.normal(0, 0.5, (10, 12))
+    cell = {"x0": 103000.0, "y0": 3004000.0, "dx": 7000.0, "nx": 14, "ny": 11}
+    xc = cell["x0"] + (np.arange(cell["nx"]) + 0.5) * cell["dx"]
+    yc = cell["y0"] + (np.arange(cell["ny"]) + 0.5) * cell["dx"]
+    X, Y = np.meshgrid(xc, yc)
+    epoch_start = np.datetime64("2024-09-26T00:00").astype("datetime64[s]").astype(float)
+    epoch0 = epoch_start + 1800.0  # the run starts half an hour into the forcing
+    cases = []
+    for law in ("garratt_cap", "zijlema2012"):
+        for t_run in (0.0, 3600.0 * 1.25, 3600.0 * 2.5):
+            p, tx, ty, w = gridded_fields(data, meta, epoch0 + t_run - epoch_start, X, Y, StormParams(drag_law=law),
+                                          ramp_s=7200.0, t_since_run=t_run)
+            cases.append({"law": law, "t": t_run, "p": b64(p), "tauX": b64(tx), "tauY": b64(ty), "w": b64(w)})
+    out = {"meta": meta, "data": b64(data), "cell": cell, "epoch0": epoch0, "ramp": 7200.0, "cases": cases}
+    (OUT / "gridded.json").write_text(json.dumps(out))
+    print("gridded: 14x11 cells, 2 drag laws x 3 times")
+
+
 if __name__ == "__main__":
     main()
     storm_fixture()
     storm_fixture("zijlema2012", "storm_helene_zijlema")
+    gridded_fixture()
