@@ -312,6 +312,14 @@ fn rhs(st: bool, i: u32, j: u32) -> vec3f {
     d_hv -= G * 0.5 * ((c.h - 0.5 * shy) + (c.h + 0.5 * shy)) * sey / P.dy;
   }
 
+  return sources(st, c, i, j, vec3f(d_eta, d_hu, d_hv));
+}
+
+// Coriolis, wind and pressure, added to the flux and bed-slope terms (both paths).
+fn sources(st: bool, c: Cell, i: u32, j: u32, d_in: vec3f) -> vec3f {
+  var d_eta = d_in.x;
+  var d_hu = d_in.y;
+  var d_hv = d_in.z;
   let k = idx(i, j);
   var q = U0[k];
   if (st) { q = U1[k]; }
@@ -367,7 +375,11 @@ fn update2(@builtin(global_invocation_id) id: vec3u) {
   let z = S[k].x;
   let dt = ctl.dt;
   let q2 = euler(U1[k], rhs(true, id.x, id.y), z, dt, k);
-  let q0 = U0[k];
+  U0[k] = combine(U0[k], q2, z, S[k].y, dt);
+}
+
+// The SSP-RK2 average of the old state and the second stage, then semi-implicit friction.
+fn combine(q0: vec4f, q2: vec4f, z: f32, n: f32, dt: f32) -> vec4f {
   let eta = max(0.5 * (q0.x + q2.x), z);
   var hu = 0.5 * (q0.y + q2.y);
   var hv = 0.5 * (q0.z + q2.z);
@@ -375,7 +387,6 @@ fn update2(@builtin(global_invocation_id) id: vec3u) {
     let h = eta - z;
     if (h > H_DRY) {
       let speed = sqrt(hu * hu + hv * hv) / h;
-      let n = S[k].y;
       let kf = G * n * n * speed / pow(h, 4.0 / 3.0);
       hu = hu / (1.0 + dt * kf);
       hv = hv / (1.0 + dt * kf);
@@ -384,8 +395,97 @@ fn update2(@builtin(global_invocation_id) id: vec3u) {
       hv = 0.0;
     }
   }
-  U0[k] = vec4f(eta, hu, hv, 0.0);
+  return vec4f(eta, hu, hv, 0.0);
 }
+
+// ------------------------------------------------------------------ fused stage (the fast path)
+//
+// One kernel per RK stage. A 16x16 group loads its 20x20 patch (two-cell border, ghosts
+// included) into workgroup memory once, then each cell computes the fluxes through its
+// four faces and updates itself. A face is computed by both of its cells from the same
+// inputs with the same arithmetic, so both see the identical value and mass is conserved
+// exactly, as in the unfused path (flux_x/flux_y/update1/update2), which tests compare.
+
+const TW: i32 = 16;
+const TN: i32 = 20;   // TW + 2 * 2
+var<workgroup> TS: array<vec4f, 400>;  // eta, h, u, v
+var<workgroup> TZ: array<f32, 400>;
+
+fn tile(ti: i32, tj: i32) -> Cell {
+  let k = u32(tj * TN + ti);
+  let a = TS[k];
+  return Cell(a.x, a.y, a.z, a.w, TZ[k]);
+}
+
+fn load_tile(st: bool, wg: vec3u, li: u32) {
+  let nx = i32(P.nx);
+  let ny = i32(P.ny);
+  for (var k = li; k < 400u; k = k + 256u) {
+    let gi = i32(wg.x) * TW + i32(k % 20u) - 2;
+    let gj = i32(wg.y) * TW + i32(k / 20u) - 2;
+    let out_x = gi < 0 || gi >= nx;
+    let out_y = gj < 0 || gj >= ny;
+    var c = Cell(0.0, 0.0, 0.0, 0.0, 0.0);
+    // faces and slopes only ever look along a row or a column, so corner cells (both
+    // axes outside) and cells beyond the two ghost layers are never needed
+    if (gi >= -2 && gi <= nx + 1 && gj >= -2 && gj <= ny + 1 && !(out_x && out_y)) {
+      c = cell(st, gi, gj);
+    }
+    TS[k] = vec4f(c.eta, c.h, c.u, c.v);
+    TZ[k] = c.z;
+  }
+}
+
+// rhs for the cell at tile position (ti, tj) = global (i, j), from the tile
+fn rhs_tile(st: bool, ti: i32, tj: i32, i: u32, j: u32) -> vec3f {
+  let fxl = face(tile(ti - 2, tj), tile(ti - 1, tj), tile(ti, tj), tile(ti + 1, tj), true);
+  let fxh = face(tile(ti - 1, tj), tile(ti, tj), tile(ti + 1, tj), tile(ti + 2, tj), true);
+  let fyl = face(tile(ti, tj - 2), tile(ti, tj - 1), tile(ti, tj), tile(ti, tj + 1), false);
+  let fyh = face(tile(ti, tj - 1), tile(ti, tj), tile(ti, tj + 1), tile(ti, tj + 2), false);
+  var d_eta = -(fxh.x - fxl.x) / P.dx - (fyh.x - fyl.x) / P.dy;
+  var d_hu = -(fxh.y - fxl.z) / P.dx - (fyh.w - fyl.w) / P.dy;
+  var d_hv = -(fyh.y - fyl.z) / P.dy - (fxh.w - fxl.w) / P.dx;
+  let c = tile(ti, tj);
+  if (P.order == 2u) {
+    let w = tile(ti - 1, tj);
+    let e = tile(ti + 1, tj);
+    let s = tile(ti, tj - 1);
+    let n = tile(ti, tj + 1);
+    let shx = minmod(c.h - w.h, e.h - c.h);
+    let sex = minmod(c.eta - w.eta, e.eta - c.eta);
+    d_hu -= G * 0.5 * ((c.h - 0.5 * shx) + (c.h + 0.5 * shx)) * sex / P.dx;
+    let shy = minmod(c.h - s.h, n.h - c.h);
+    let sey = minmod(c.eta - s.eta, n.eta - c.eta);
+    d_hv -= G * 0.5 * ((c.h - 0.5 * shy) + (c.h + 0.5 * shy)) * sey / P.dy;
+  }
+  return sources(st, c, i, j, vec3f(d_eta, d_hu, d_hv));
+}
+
+@compute @workgroup_size(16, 16)
+fn stage1(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u,
+          @builtin(local_invocation_index) li: u32) {
+  load_tile(false, wg, li);
+  workgroupBarrier();
+  let i = wg.x * 16u + lid.x;
+  let j = wg.y * 16u + lid.y;
+  if (i >= P.nx || j >= P.ny) { return; }
+  let k = idx(i, j);
+  U1[k] = euler(U0[k], rhs_tile(false, i32(lid.x) + 2, i32(lid.y) + 2, i, j), S[k].x, ctl.dt, k);
+}
+
+@compute @workgroup_size(16, 16)
+fn stage2(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u,
+          @builtin(local_invocation_index) li: u32) {
+  load_tile(true, wg, li);
+  workgroupBarrier();
+  let i = wg.x * 16u + lid.x;
+  let j = wg.y * 16u + lid.y;
+  if (i >= P.nx || j >= P.ny) { return; }
+  let k = idx(i, j);
+  let q2 = euler(U1[k], rhs_tile(true, i32(lid.x) + 2, i32(lid.y) + 2, i, j), S[k].x, ctl.dt, k);
+  U0[k] = combine(U0[k], q2, S[k].x, S[k].y, ctl.dt);
+}
+
 
 // ------------------------------------------------------------------ time step
 

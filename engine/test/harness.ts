@@ -13,6 +13,7 @@ declare global {
     runHindcast: (input: HindcastInput) => Promise<HindcastOutput>;
     runNested: (input: NestedInput) => Promise<NestedOutput>;
     nestTest: (input: NestTestInput) => Promise<NestTestOutput>;
+    benchSteps: (n: number, steps: number) => Promise<number>;
     griddedFields: (input: { meta: ForcingMeta; data: string; cell: { x0: number; y0: number; dx: number; nx: number; ny: number };
       epoch0: number; ramp: number; law: string; times: number[] }) => Promise<string[]>;
   }
@@ -21,7 +22,7 @@ declare global {
 export interface FixtureInput {
   nx: number; ny: number; dx: number; dy: number; order: 1 | 2; cfl: number; dt_max: number | null;
   t_end: number; bc: Record<string, Edge>; manning: number | null; coriolis: number | null;
-  z: string; eta0: string; hu0: string; hv0: string; forcing: Record<string, string>; bndEta?: number;
+  z: string; eta0: string; hu0: string; hv0: string; forcing: Record<string, string>; bndEta?: number; fused?: boolean;
 }
 export interface StormInput { asset: StormAsset; epoch0: number; nx: number; ny: number; lat: string; lon: string; times: number[] }
 export interface HindcastInput {
@@ -54,7 +55,7 @@ window.adapterInfo = `${adapter!.info.vendor} ${adapter!.info.architecture} ${ad
 window.runFixture = async (fx) => {
   const sim = await Simulation.create(device, {
     nx: fx.nx, ny: fx.ny, dx: fx.dx, dy: fx.dy, z: f32(fx.z), order: fx.order, cfl: fx.cfl,
-    dtMax: fx.dt_max ?? Infinity, bc: fx.bc, manning: fx.manning ?? 0, coriolis: fx.coriolis ?? 0,
+    dtMax: fx.dt_max ?? Infinity, bc: fx.bc, manning: fx.manning ?? 0, coriolis: fx.coriolis ?? 0, fused: fx.fused ?? true,
   });
   if (Object.keys(fx.forcing).length) {
     sim.setStaticForcing({
@@ -250,6 +251,26 @@ window.griddedFields = async (input) => {
   g.destroy();
   sim.destroy();
   return out;
+};
+
+// Cost per step at a given grid size (flat 10 m basin with a hump; no forcing).
+window.benchSteps = async (n: number, steps: number) => {
+  const z = new Float32Array(n * n).fill(-10);
+  const eta = new Float32Array(n * n).map((_, k) => 0.5 * Math.exp(-(((k % n) - n / 2) ** 2 + (Math.floor(k / n) - n / 2) ** 2) / (n * 2)));
+  const sim = await Simulation.create(device, { nx: n, ny: n, dx: 100, dy: 100, z });
+  sim.setState(eta);
+  const warm = device.createCommandEncoder();  // warm up: compile and first runs
+  sim.encodeUntil(warm, 1e9, 50);
+  device.queue.submit([warm.finish()]);
+  await sim.readControl();
+  const t0 = performance.now();
+  const enc = device.createCommandEncoder();
+  sim.encodeUntil(enc, 1e9, steps);
+  device.queue.submit([enc.finish()]);
+  await sim.readControl();
+  const ms = performance.now() - t0;
+  sim.destroy();
+  return ms / steps;
 };
 
 window.harnessReady = true;

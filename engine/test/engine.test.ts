@@ -27,11 +27,11 @@ let harness: Harness;
 beforeAll(async () => { harness = await openHarness(); }, 120_000);
 afterAll(async () => { await harness?.close(); });
 
-async function run(fx: Fixture) {
+async function run(fx: Fixture, fused = true) {
   const needsEta = Object.values(fx.bc).includes('eta');
   const needsZero = Object.values(fx.bc).includes('radiate');
   const out = await harness.page.evaluate((input) => window.runFixture(input),
-    { ...fx, bndEta: needsEta ? 0.5 : needsZero ? 0 : undefined } as never) as { eta: string; hu: string; hv: string; t: number; steps: number };
+    { ...fx, fused, bndEta: needsEta ? 0.5 : needsZero ? 0 : undefined } as never) as { eta: string; hu: string; hv: string; t: number; steps: number };
   return { eta: f32(out.eta), hu: f32(out.hu), hv: f32(out.hv), t: out.t, steps: out.steps, z: f32(fx.z) };
 }
 
@@ -86,6 +86,18 @@ describe('engine vs reference solver', () => {
     expect(Math.abs(vol(r.eta) - v0) / v0).toBeLessThan(1e-5); // float32 sums
     expect(l1(r.eta.map((e, k) => e - r.z[k]), f32(fx.ref.eta).map((e, k) => e - r.z[k]))).toBeLessThan(1e-3);
   });
+
+  for (const name of ['thacker', 'basin_drying', 'wind_channel', 'eta_boundary', 'radiate_boundary']) {
+    it(`${name}: the fused tiled kernels give bit-identical results to the original four`, async () => {
+      const fx = load(name);
+      const a = await run(fx, true);
+      const b = await run(fx, false);
+      expect(a.steps).toBe(b.steps);
+      expect(maxAbs(a.eta, b.eta)).toBe(0);
+      expect(maxAbs(a.hu, b.hu)).toBe(0);
+      expect(maxAbs(a.hv, b.hv)).toBe(0);
+    });
+  }
 
   it('stops a run loudly when the state goes non-finite', async () => {
     const fx = load('dam_break_wet');

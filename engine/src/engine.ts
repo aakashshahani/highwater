@@ -22,6 +22,7 @@ export interface GridSpec {
   dtMax?: number;
   wetDepth?: number;             // depth that counts as "flooded" for arrival time
   nested?: boolean;              // edges set by a parent grid: two ghost layers of eta, u, v
+  fused?: boolean;               // one tiled kernel per RK stage (default); false = the original four kernels
 }
 
 export interface StaticForcing {
@@ -31,7 +32,7 @@ export interface StaticForcing {
 }
 
 const PARAMS_BYTES = 80;
-const ENTRY_POINTS = ['flux_x', 'flux_y', 'update1', 'update2', 'speed', 'clock', 'stage_time', 'advance', 'stats'];
+const ENTRY_POINTS = ['flux_x', 'flux_y', 'update1', 'update2', 'stage1', 'stage2', 'speed', 'clock', 'stage_time', 'advance', 'stats'];
 
 // Pipelines depend only on the shader, not on grid size: compile once per device.
 const PIPELINES = new WeakMap<GPUDevice, Promise<Record<string, GPUComputePipeline>>>();
@@ -87,7 +88,7 @@ export class Simulation {
     this.spec = {
       nx: spec.nx, ny: spec.ny, dx: spec.dx, dy: spec.dy, order: spec.order ?? 2,
       cfl: spec.cfl ?? 0.45, dtMax: spec.dtMax ?? Infinity, wetDepth: spec.wetDepth ?? 0.05,
-      nested: spec.nested ?? false, bc,
+      nested: spec.nested ?? false, fused: spec.fused ?? true, bc,
     };
     const n = spec.nx * spec.ny;
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
@@ -135,6 +136,7 @@ export class Simulation {
     const uses: Record<string, number[]> = {
       flux_x: [2, 3, 4, 8], flux_y: [2, 3, 4, 8],
       update1: [1, 2, 3, 4, 5, 6, 7, 8], update2: [1, 2, 3, 4, 5, 6, 7, 8],
+      stage1: [1, 2, 3, 4, 5, 8], stage2: [1, 2, 3, 4, 5, 8],
       speed: [1, 2, 4], clock: [1], stage_time: [1], advance: [1], stats: [1, 2, 4, 9],
     };
     for (const [name, pipe] of Object.entries(this.pipes)) {
@@ -230,19 +232,29 @@ export class Simulation {
     const gx = Math.ceil((this.nx + 1) / 16);
     const gy = Math.ceil((this.ny + 1) / 16);
     const cells = Math.ceil((this.nx * this.ny) / 256);
+    const cx = Math.ceil(this.nx / 16);  // fused stages: one 16x16 group per tile of cells
+    const cy = Math.ceil(this.ny / 16);
     const pass = encoder.beginComputePass();
     for (let s = 0; s < count; s++) {
       this.dispatch(pass, 'speed', 0, cells);
       this.dispatch(pass, 'clock', 0, 1);
       for (const pre of this.preStage) pre(pass);
-      this.dispatch(pass, 'flux_x', 0, gx, gy);
-      this.dispatch(pass, 'flux_y', 0, gx, gy);
-      this.dispatch(pass, 'update1', 0, gx, gy);
+      if (this.spec.fused) {
+        this.dispatch(pass, 'stage1', 0, cx, cy);
+      } else {
+        this.dispatch(pass, 'flux_x', 0, gx, gy);
+        this.dispatch(pass, 'flux_y', 0, gx, gy);
+        this.dispatch(pass, 'update1', 0, gx, gy);
+      }
       this.dispatch(pass, 'stage_time', 0, 1);
       for (const pre of this.preStage) pre(pass);
-      this.dispatch(pass, 'flux_x', 1, gx, gy);
-      this.dispatch(pass, 'flux_y', 1, gx, gy);
-      this.dispatch(pass, 'update2', 1, gx, gy);
+      if (this.spec.fused) {
+        this.dispatch(pass, 'stage2', 1, cx, cy);
+      } else {
+        this.dispatch(pass, 'flux_x', 1, gx, gy);
+        this.dispatch(pass, 'flux_y', 1, gx, gy);
+        this.dispatch(pass, 'update2', 1, gx, gy);
+      }
       this.dispatch(pass, 'advance', 0, 1);
       this.dispatch(pass, 'stats', 0, gx, gy);
     }
