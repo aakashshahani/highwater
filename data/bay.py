@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import rasterio
 import requests
+from domain import BAY
 from pyproj import Transformer
 from rasterio.enums import Resampling
 from rasterio.env import Env
@@ -30,8 +31,6 @@ from rasterio.transform import from_bounds, from_origin
 from rasterio.warp import reproject
 from scipy.interpolate import griddata
 from scipy.spatial import Delaunay
-
-from domain import BAY
 from terrain import OUT, RAW, UTM17, GridSpec, geometry
 
 DX = 150.0
