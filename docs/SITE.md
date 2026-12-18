@@ -110,7 +110,7 @@ No loading screen of a video: the first thing you see is the simulation running.
 |---|---|---|
 | F1 | Rendering core: terrain, water, overlay, controls | runs live, screenshots reviewed |
 | F2 | Visual pass: HDR, water shading, wind particles, night lights | stills look like the description above |
-| F3 | Story mode: scroll engine, chapters 1-4 and 6 | the story plays end to end |
+| F3 | Story mode: scroll engine, chapters 1-4 and 6 | the story plays end to end (done: `?story`, Helene and Milton from checkpoints) |
 | F4 | Street level: 5 m grid around an address, buildings, address search | dive works for any Tampa Bay address |
 | F5 | What if: storm editing in the browser, side-by-side runs | Milton moved north computes in under a minute |
 | F6 | Proof and How it works pages | every number links to its source |
