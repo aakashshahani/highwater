@@ -1,0 +1,53 @@
+// Loaded in headless Chrome by test/browser.ts. Exposes functions the Node side calls.
+import { Simulation, type Edge } from '../src/engine';
+
+declare global {
+  interface Window {
+    harnessReady: boolean;
+    adapterInfo: string;
+    runFixture: (fx: FixtureInput) => Promise<FixtureOutput>;
+  }
+}
+
+export interface FixtureInput {
+  nx: number; ny: number; dx: number; dy: number; order: 1 | 2; cfl: number; dt_max: number | null;
+  t_end: number; bc: Record<string, Edge>; manning: number | null; coriolis: number | null;
+  z: string; eta0: string; hu0: string; hv0: string; forcing: Record<string, string>; bndEta?: number;
+}
+export interface FixtureOutput { eta: string; hu: string; hv: string; t: number; steps: number; ms: number }
+
+const f32 = (s: string) => new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
+const b64 = (a: Float32Array) => {
+  const bytes = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+const device = await adapter!.requestDevice();
+window.adapterInfo = `${adapter!.info.vendor} ${adapter!.info.architecture} ${adapter!.info.description}`;
+
+window.runFixture = async (fx) => {
+  const sim = await Simulation.create(device, {
+    nx: fx.nx, ny: fx.ny, dx: fx.dx, dy: fx.dy, z: f32(fx.z), order: fx.order, cfl: fx.cfl,
+    dtMax: fx.dt_max ?? Infinity, bc: fx.bc, manning: fx.manning ?? 0, coriolis: fx.coriolis ?? 0,
+  });
+  if (Object.keys(fx.forcing).length) {
+    sim.setStaticForcing({
+      pressure: fx.forcing.pressure ? f32(fx.forcing.pressure) : undefined,
+      tauX: fx.forcing.tauX ? f32(fx.forcing.tauX) : undefined,
+      tauY: fx.forcing.tauY ? f32(fx.forcing.tauY) : undefined,
+    });
+  }
+  if (fx.bndEta !== undefined) sim.setBoundaryEta(new Float32Array(2 * fx.nx + 2 * fx.ny).fill(fx.bndEta));
+  sim.setState(f32(fx.eta0), f32(fx.hu0), f32(fx.hv0));
+  const t0 = performance.now();
+  const c = await sim.runUntil(fx.t_end, 100);
+  const s = await sim.readState();
+  const ms = performance.now() - t0;
+  sim.destroy();
+  return { eta: b64(s.eta), hu: b64(s.hu), hv: b64(s.hv), t: c.t, steps: c.steps, ms };
+};
+
+window.harnessReady = true;
