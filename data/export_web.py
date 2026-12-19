@@ -1,6 +1,7 @@
 """Write grids in the form the browser engine loads: a JSON header and a raw
 little-endian float32 file holding z, then lat, then lon (row-major, row 0 south),
-then, when data/lights.py has been run for the grid, the night-lights brightness.
+then, when data/lights.py has been run for the grid, the night-lights brightness, and for a
+street grid the bare ground under its building blocks (for drawing).
 
     python data/export_web.py shelf [bay ...]
 """
@@ -23,6 +24,8 @@ def export(name: str) -> None:
     meta = json.loads(str(g["meta"]))
     WEB.mkdir(parents=True, exist_ok=True)
     layers = {"z": g["z"], "lat": g["lat"], "lon": g["lon"]}
+    if "ground" in g.files:
+        layers["ground"] = g["ground"]
     lights = LIGHTS / f"{name}.npy"
     if lights.exists():
         light = np.load(lights)
