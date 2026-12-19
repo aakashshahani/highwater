@@ -49,6 +49,17 @@ named. Open items are listed as open, never left out.
 - [x] Found by seeded random live stepping (`LIVE=seed` hindcasts, as the web app steps): a step that ends at a time limit can land a rounding short of it (the clock's running compensation), leaving a tiny step to close the gap. The nest took its next sample once the child was within a tolerance, and a lockstep run ended within 1e-6 of its end, so whether that tiny step came first depended on where a batch of steps happened to end: on some frame patterns one bay step in 58,697 went missing and the highest water moved by up to 0.03 mm across the bay. A sample, and the end of a lockstep run, now wait for each grid's clock to read dt = 0. The committed runs never hit it (a lockstep rerun is identical in every cell); the seeds that differed now match exactly; a forced short landing checks both halves (`engine/test/skip.test.ts`)
 - [x] A nested edge where the parent has no water is land: it now holds the child's water like a wall. Before, a pond against it drained out (97% in 20 min in the test; one 0.44 m pond on the bay grid's east edge in Milton). All eight hindcasts re-run (a5db67d): Tampa Bay gauges moved at most 1 cm, no summary average changed (`engine/test/nest.test.ts`, `validate/rerun.sh`)
 
+## Street level
+
+- [x] A 5 m street grid nests in the bay grid (three grids in a chain, each time limit in its own slot: live frames match lockstep exactly, `engine/test/nest.test.ts`). Ground: NOAA NGS 2019 lidar averaged to 5 m (the bay grid's source; deep-water lidar gaps from the bay grid). Buildings: OpenStreetMap footprints raised as solid blocks (Shore Acres' height tags are feet, checked against house-like heights)
+- [x] The street grid starts at hour 44 of Helene from the bay's state (its level, wet cells only, fills low ground joined to open water; ponds keep their own level: `engine/test/street.test.ts`), before water reaches land (3% of land below the water then)
+- [x] Its open water follows the bay cell over it to 3.5 cm at most (mean +0.8 cm) through the storm (`validate/street_report.py`)
+- [x] Resolution: at 10 m the street run floods the same 80% of open land, median depth 0.63 m both, 90th percentile 1.02 vs 1.03 m, inland peak 1.74 vs 1.75 m; phones run the 10 m grid
+- [x] The street page is the validated street run: replayed from its start in the real page, the highest water in all 176,400 street cells matches the committed run exactly, same 262,505 steps (`web/scripts/street-parity.mjs`)
+- [ ] Not checked against observations yet: no gauge sits in the street window, and the USGS high-water marks are still blocked (see Validation)
+- [ ] The model's absolute water level leaves out the tide and the sea's height before the storm: at Helene's peak at St. Petersburg the gauge read 2.16 m (NAVD88) against the model's 1.75 m (tide 0.10 m, pre-storm offset about 0.31 m), so street depths are about 0.4 m short there; the page says so. Next physics pass: start from the observed pre-storm level
+- [ ] Street water has no drains or soaking in: after the surge, low ground keeps water the real streets would lose
+
 ## Validation
 
 - [x] Scoring rules tested on synthetic gauges with known answers (`validate/tests/test_scoring.py`)
