@@ -34,6 +34,9 @@ const MOON = (() => {
 })();
 // the story's storms and the checkpoint hour each starts from (web/scripts/checkpoint.mjs)
 const STORY_FROM: Record<string, number> = { 'helene-2024': 36, 'milton-2024': 56 };
+// chapter starts a device that falls behind skips ahead to, from the model's own saved state
+// at that hour (same checkpoints), so a slow phone waits within a chapter, not for the story
+const STORY_JUMPS: Record<string, number[]> = { 'helene-2024': [40, 47, 49] };
 const NEST_LEAD_S = 120;     // = the nesting sample interval of the validated runs (engine/scripts/hindcast.ts CHUNK)
 
 async function gpu(): Promise<{ device: GPUDevice; name: string }> {
@@ -193,7 +196,15 @@ async function main() {
     if (!STORMS[id]) id = 'helene-2024';
     // ?from=<hour>: start from the saved model state at that hour of the storm (story mode)
     const fromHour = storyMode ? STORY_FROM[id] : params.has('from') ? Number(params.get('from')) : NaN;
-    const checkpoint = Number.isFinite(fromHour) ? await loadCheckpoint(id, fromHour, shelf, bay) : undefined;
+    // saved states, each loaded once however many ask for it
+    const saved = new Map<string, Promise<Checkpoint>>();
+    const loadSaved = (sid: string, hour: number) => {
+      const key = `${sid}@${hour}`;
+      let p = saved.get(key);
+      if (!p) { p = loadCheckpoint(sid, hour, shelf, bay); saved.set(key, p); p.catch(() => saved.delete(key)); }
+      return p;
+    };
+    const checkpoint = Number.isFinite(fromHour) ? await loadSaved(id, fromHour) : undefined;
     const real = await loadJSON<StormAsset>(`storms/${id}.json`);
     // what-if: the real track's validated highest water in every bay cell, to draw the moved storm's against
     let realMax: Float32Array | undefined;
@@ -299,6 +310,8 @@ async function main() {
     const live = new Map<string, { run: Run; storm: StormAsset; target: number; simT: number }>();
     const loading = new Map<string, Promise<void>>();   // one load per storm, shared by all who ask
     let switching = false;
+    let jumping = false;
+    let chapter = { k: -1, since: 0 };
     let reading = false;
     let lastShow = 0;
     let depthLines = 0;
@@ -308,7 +321,7 @@ async function main() {
       if (!p) {
         p = (async () => {
           const st = await loadJSON<StormAsset>(`storms/${sid}.json`);
-          const cp = await loadCheckpoint(sid, STORY_FROM[sid], shelf, bay);
+          const cp = await loadSaved(sid, STORY_FROM[sid]);
           live.set(sid, { run: await Run.start(device, shelf, bay, st, sid, cp), storm: st, target: cp.t, simT: cp.t });
         })().finally(() => loading.delete(sid));
         loading.set(sid, p);
@@ -344,6 +357,28 @@ async function main() {
           &nbsp; <a href="proof.html">How well it works</a></p>`);
       speed = 21600;   // in the story the scroll sets the pace; the model runs as fast as it can
     }
+    // the reader is in a chapter the model is over an hour short of: start the run again from the
+    // saved state at the chapter's start (the same model, saved by web/scripts/checkpoint.mjs)
+    const jumpTo = async (hour: number) => {
+      jumping = true;
+      const sid = id;
+      story!.note(`skipping ahead to ${clockText(run.epoch0 + hour * 3600)}, the model's saved state there`);
+      try {
+        const st = storm;
+        const cp = await loadSaved(sid, hour);
+        const next = await Run.start(device, shelf, bay, st, sid, cp);
+        if (id !== sid || simT >= cp.t) { next.destroy(); return; }   // moved on, or caught up, meanwhile
+        const old = run;
+        run = next; target = cp.t; simT = cp.t;
+        live.set(sid, { run: next, storm: st, target, simT });
+        attach();
+        await device.queue.onSubmittedWorkDone();
+        old.destroy();
+      } finally {
+        jumping = false;
+        story?.note(null);
+      }
+    };
     const nowFor = (sid: string) => {
       const L = sid === id ? { run, storm, simT } : live.get(sid);
       if (!L) return undefined;
@@ -387,8 +422,17 @@ async function main() {
         const f = story.frame(renderer.aspect);
         depthLines = f.depthLines;
         camera.flyTo(f.camera);
-        if (f.storm !== id) { if (!switching) switchTo(f.storm).catch((e) => hud.error(`Could not load the next storm: ${e}`)); }
+        if (f.storm !== id) { if (!switching && !jumping) switchTo(f.storm).catch((e) => hud.error(`Could not load the next storm: ${e}`)); }
         else target = Math.min(run.duration, Math.max(target, f.hour * 3600));
+        if (f.k !== chapter.k) chapter = { k: f.k, since: now };
+        const jumps = f.storm === id ? STORY_JUMPS[id] ?? [] : [];
+        // a reader who stays (not one scrolling past) in a chapter the model is over an hour short of
+        if (jumps.includes(f.start) && !jumping && !switching && now - chapter.since > 1500 && simT < (f.start - 1) * 3600) {
+          jumpTo(f.start).catch((e) => hud.error(`Could not skip ahead: ${e}`));
+        }
+        // on a slow device, fetch the next chapter's saved state ahead of need
+        const ahead = jumps.find((h) => h > f.start);
+        if (ahead !== undefined && lab.rate > 0 && lab.rate < 900) loadSaved(id, ahead).catch((e) => console.error(e));
         if (now - lastShow > 250) {
           lastShow = now;
           for (const sid of story.upcoming()) prepare(sid).catch((e) => console.error(e));
@@ -447,6 +491,7 @@ async function main() {
           hud.pace(slow ? `computing at ${(lab.rate / 3600).toFixed(2)} h/s on this device` : '');
           hud.time(run.epoch0 + simT, run.duration > 0 ? simT / run.duration : 0, STORMS[id].name);
         }).catch((e) => {
+          if (r !== run) return;   // a run replaced (story) while its read was in flight
           playing = false;
           hud.error(`The simulation stopped: ${e instanceof Error ? e.message : e}`);
           console.error(e);

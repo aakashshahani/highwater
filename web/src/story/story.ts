@@ -77,7 +77,9 @@ export function chapters(data: StoryData, milton: StoryData, at: (lat: number, l
         <p>Hurricane Helene is in the Gulf of Mexico${now.track ? `, ${Math.round(km(stpete.lat, stpete.lon, now.track.lat, now.track.lon))} km from here` : ''}.</p>
         ${table([stpete], now)}
         <p class="fine">This is computed on your device as you read, starting from the model's own state at 8 a.m.
-          Scroll to move through the storm. Time only runs forward: the sea is computed, not replayed.</p>`,
+          Scroll to move through the storm. Time only runs forward: the sea is computed, not replayed.
+          If your device falls behind, it skips ahead to the next chapter from the model's own saved
+          state at that hour and computes on from there.</p>`,
     },
     {
       id: 'storm', storm: 'helene-2024', hours: [40, 47],
@@ -143,6 +145,7 @@ export class Story {
   private cards: HTMLElement[] = [];
   private computing: HTMLElement;
   private asked = new Map<string, number>();   // per storm, the latest hour asked for (never goes back)
+  private noteText: string | null = null;
 
   constructor(root: HTMLElement, chapters: Chapter[], end: string) {
     this.chapters = chapters;
@@ -170,7 +173,7 @@ export class Story {
   /** The camera and the model hour this scroll position asks for. On a tall, narrow screen
    * the camera pulls back to keep the width in view and the subject sits in the upper half
    * (the card covers the lower). */
-  frame(aspect: number): { storm: string; camera: CameraState; hour: number; depthLines: number } {
+  frame(aspect: number): { storm: string; camera: CameraState; hour: number; depthLines: number; k: number; start: number } {
     const { k, u } = this.where();
     const c = this.chapters[k];
     const hour = Math.max(this.asked.get(c.storm) ?? 0, lerp(c.hours[0], c.hours[1], u));
@@ -182,7 +185,7 @@ export class Story {
       cam.x -= Math.sin(cam.yaw) * 0.22 * cam.distance * Math.sin(cam.pitch);
       cam.y -= Math.cos(cam.yaw) * 0.22 * cam.distance * Math.sin(cam.pitch);
     }
-    return { storm: c.storm, camera: cam, hour, depthLines: c.depthLines?.(u) ?? 0 };
+    return { storm: c.storm, camera: cam, hour, depthLines: c.depthLines?.(u) ?? 0, k, start: c.hours[0] };
   }
 
   /** Refresh the cards' live numbers (each from its own storm's run), and say when the
@@ -193,8 +196,13 @@ export class Story {
     const now = nowFor(c.storm);
     const behind = now ? (this.asked.get(c.storm) ?? 0) * 3600 - now.t : Infinity;
     const on = behind > 900;
-    this.computing.textContent = !now ? 'loading' : on ? `computing: ${clock(c.storm, now.t)}` : '';
-    this.computing.classList.toggle('on', on);
+    this.computing.textContent = this.noteText ?? (!now ? 'loading' : on ? `computing: ${clock(c.storm, now.t)}` : '');
+    this.computing.classList.toggle('on', on || this.noteText !== null);
+  }
+
+  /** A message in place of the progress line (skipping ahead), or null to clear it. */
+  note(text: string | null) {
+    this.noteText = text;
   }
 
   /** The storms the reader is in or about to reach (to load ahead). */
