@@ -18,6 +18,7 @@ The window is whole bay cells (150 m), so its edges fall on the bay grid's cell 
 
     python data/street.py shore-acres    # writes data/out/grids/street_shore-acres.npz
                                          #   and data/out/street/shore-acres_buildings.json
+                                         #   (footprints, and roads for drawing only)
 """
 from __future__ import annotations
 
@@ -116,6 +117,34 @@ def buildings(place, x0, y0, nx, ny):
     return out
 
 
+# drawn width of each kind of road (m); roads are for drawing only (asphalt and street lamps)
+ROAD_WIDTH = {"motorway": 14, "trunk": 13, "primary": 12, "secondary": 10, "tertiary": 9, "residential": 7,
+              "unclassified": 7, "living_street": 6, "service": 4}
+
+
+def roads(place, x0, y0, nx, ny):
+    cache = RAW / f"osm_roads_{place}.json"
+    to_ll = Transformer.from_crs(UTM17, "EPSG:4326", always_xy=True)
+    lon0, lat0 = to_ll.transform(x0, y0)
+    lon1, lat1 = to_ll.transform(x0 + nx * DX, y0 + ny * DX)
+    if not cache.exists():
+        kinds = "|".join(ROAD_WIDTH)
+        q = f'[out:json][timeout:120];(way["highway"~"^({kinds})$"]({lat0},{lon0},{lat1},{lon1}););out geom tags;'
+        r = requests.post(OVERPASS, data={"data": q}, timeout=180, headers={"User-Agent": "highwater (research)"})
+        r.raise_for_status()
+        cache.write_text(r.text)
+    to_utm = Transformer.from_crs("EPSG:4326", UTM17, always_xy=True)
+    out = []
+    for e in json.loads(cache.read_text())["elements"]:
+        g = e.get("geometry")
+        if not g or len(g) < 2:
+            continue
+        xs, ys = to_utm.transform([p["lon"] for p in g], [p["lat"] for p in g])
+        out.append({"line": [[round(a - x0, 2), round(b - y0, 2)] for a, b in zip(xs, ys, strict=True)],
+                    "w": ROAD_WIDTH.get(e.get("tags", {}).get("highway"), 6), "name": e.get("tags", {}).get("name", "")})
+    return out
+
+
 def main(place: str) -> None:
     x0, y0, nx, ny, parent_cell = window(place)
     z_ground = ground(x0, y0, nx, ny)
@@ -150,7 +179,8 @@ def main(place: str) -> None:
     (OUT.parent / "street").mkdir(parents=True, exist_ok=True)
     (OUT.parent / "street" / f"{place}_buildings.json").write_text(json.dumps({
         "place": place, "origin": [x0, y0], "attribution": "© OpenStreetMap contributors (ODbL)",
-        "buildings": [{"ring": [[round(a, 2), round(b, 2)] for a, b in ring], "h": round(h, 1), "est": est} for ring, h, est in blds]}))
+        "buildings": [{"ring": [[round(a, 2), round(b, 2)] for a, b in ring], "h": round(h, 1), "est": est} for ring, h, est in blds],
+        "roads": roads(place, x0, y0, nx, ny)}))
     land = z_ground > 0
     print(f"{place}: {nx} x {ny} cells at {DX} m from ({x0}, {y0}); bay cells from {parent_cell}; "
           f"{len(blds)} buildings ({meta['heights_estimated']} heights estimated) on {block.mean():.1%} of cells; "
