@@ -32,6 +32,11 @@ const CFL = Number(process.env.CFL ?? 0.45);
 const CHUNK = Number(process.env.CHUNK ?? 120);   // nesting sample interval, s
 // FORCING=hrrr: drive both grids with NOAA HRRR analyses instead of the parametric storm
 const FORCING = process.env.FORCING ?? 'parametric';
+// SKIP=0: the engine does the work of held steps and idle dry tiles (same results, slower; for timing and checks)
+const SKIP = process.env.SKIP !== '0';
+// LIVE=seed: step in random frames as the web app does (a check that how steps fall into
+// frames changes nothing; only the highest water is then comparable, no gauge series)
+const LIVE = process.env.LIVE ? { seed: Number(process.env.LIVE), maxParent: 30, maxChild: 45 } : undefined;
 const RAMP_S = 12 * 3600; // the storm fades in over 12 h so the sea doesn't ring at the start
 
 const epoch = (s: string) => Date.parse(s.endsWith('Z') ? s : `${s}Z`) / 1000;
@@ -152,7 +157,7 @@ if (grids.length === 1) {
 } else {
   const r = (await harness.page.evaluate((input) => window.runNested(input), {
     parent: gridInput(shelf, 0), child: gridInput(grids[1], 1), asset, epoch0: t0, tEnd: t1 - t0,
-    every: 600, chunk: CHUNK, ramp: RAMP_S, quant: QUANT,
+    every: 600, chunk: CHUNK, ramp: RAMP_S, quant: QUANT, skip: SKIP, live: LIVE,
     forcing: FORCING === 'hrrr' ? {
       metaUrl: `/@fs/${join(ROOT, 'data/out/forcing', `${storm}.json`).replace(/\\/g, '/')}`,
       binUrl: `/@fs/${join(ROOT, 'data/out/forcing', `${storm}.bin`).replace(/\\/g, '/')}`,
@@ -168,7 +173,7 @@ await harness.close();
 console.log(`${out.steps.join(' + ')} steps in ${(out.ms / 1000).toFixed(1)} s on the GPU`);
 
 const rows = [];
-for (const [i, g] of gauges.entries()) {
+for (const [i, g] of LIVE ? [] : gauges.entries()) {
   const pred = new Map<string, number>(g.predicted);
   const resid: [number, number][] = [];
   for (const [ts, v] of g.observed as [string, number][]) {
@@ -210,7 +215,8 @@ const stamp = {
   head: git('rev-parse --short HEAD'),
   dirty: before.dirty || after.dirty || after.commit !== before.commit,
   settings: { manning: MANNING, ramp_s: RAMP_S, cd_cap: asset.params.cd_cap, drag_law: asset.params.drag_law ?? 'garratt_cap', quant_s: QUANT, cfl: CFL, chunk_s: CHUNK,
-              parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH, forcing: FORCING },
+              parent: PARENT, child: grids.length > 1 ? gridName : null, min_gauge_depth_m: MIN_GAUGE_DEPTH, forcing: FORCING,
+              ...(SKIP ? {} : { skip: false }), ...(LIVE ? { live: LIVE } : {}) },
   inputs: Object.fromEntries([
     // z, lat, lon only: the same bytes as the whole file before display layers were added
     ...grids.map((g) => [`grid:${g.meta.name}`, createHash('sha256').update(g.model).digest('hex').slice(0, 16)]),
