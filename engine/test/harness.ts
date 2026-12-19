@@ -19,6 +19,7 @@ declare global {
     cellReads: () => Promise<{ same: boolean; rejected: string }>;
     nestDryEdge: () => Promise<{ v0: number; v1: number; maxSpeed: number }>;
     skipScenario: (input: { skip: boolean; live: number }) => Promise<SkipOutput>;
+    nest3: (input: { live: number }) => Promise<{ child: string; mid: string; t: number[]; steps: number[]; bad: number; frames: number; childMax: number }>;
     shortLanding: () => Promise<{ single: { t: number; steps: number }; lock: ShortRun; live: ShortRun }>;
     griddedFields: (input: { meta: ForcingMeta; data: string; cell: { x0: number; y0: number; dx: number; nx: number; ny: number };
       epoch0: number; ramp: number; law: string; times: number[] }) => Promise<string[]>;
@@ -576,6 +577,68 @@ window.shortLanding = async () => {
     return { t: c.t, steps: c.steps, eta: b64(s.eta), frames };
   };
   return { single: { t: c1.t, steps: c1.steps }, lock: await nested(false), live: await nested(true) };
+};
+
+// Three grids nested in a chain, as Gulf -> bay -> street: a wave raised in the outer grid
+// runs through the middle one into the inner. The middle grid is a child and a parent at
+// once (two time limits). Lockstep chunks and seeded random live frames must agree exactly.
+window.nest3 = async (input) => {
+  const flat = (n: number, d: number) => new Float32Array(n).fill(-d);
+  const P = await Simulation.create(device, { nx: 90, ny: 60, dx: 300, dy: 300, z: flat(90 * 60, 12), manning: 0.02 });
+  const M = await Simulation.create(device, { nx: 90, ny: 60, dx: 100, dy: 100, z: flat(90 * 60, 10), manning: 0.02,
+    bc: { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, nested: true });
+  // the inner grid: a sloping shore with a dry strip, so it floods as the wave arrives
+  const cn = 96, cdx = 25;
+  const cz = new Float32Array(cn * cn).map((_, k) => -6 + 7.5 * ((k % cn) / cn));
+  const C = await Simulation.create(device, { nx: cn, ny: cn, dx: cdx, dy: cdx, z: cz, manning: 0.02,
+    bc: { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, nested: true });
+  const peta = new Float32Array(90 * 60).map((_, k) => 0.8 * Math.exp(-(((k % 90) - 20) ** 2 + (Math.floor(k / 90) - 30) ** 2) / 20));
+  P.setState(peta);
+  M.setState(new Float32Array(90 * 60));
+  C.setState(cz.map((z) => Math.max(0, z)));
+  const lead = input.live ? 30 : undefined;
+  // middle grid covers outer cells [30, 60) x [15, 35); inner covers middle cells [30, 54) x [18, 42)
+  const n1 = await Nest.link(device, P, { x0: 0, y0: 0, dx: 300, nx: 90, ny: 60 }, M, { x0: 9000, y0: 4500, dx: 100, nx: 90, ny: 60 }, { maxLead: lead });
+  const n2 = await Nest.link(device, M, { x0: 9000, y0: 4500, dx: 100, nx: 90, ny: 60 }, C, { x0: 12000, y0: 6300, dx: cdx, nx: cn, ny: cn }, { maxLead: lead });
+  n1.prime();
+  n2.prime();
+  const tEnd = 1800, chunk = 30;
+  let frames = 0;
+  if (input.live) {
+    let seed = input.live >>> 0;
+    const rand = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return 1 + Math.floor((seed / 2 ** 32) * n); };
+    let target = 0;
+    for (;;) {
+      target = Math.min(tEnd, target + rand(60));
+      const mark = Math.min(tEnd, Math.ceil(target / chunk - 1e-9) * chunk);
+      const enc = device.createCommandEncoder();
+      P.encodeUntil(enc, mark, rand(6));
+      n1.encodeSample(enc);
+      M.encodeUntil(enc, mark, rand(12));
+      n2.encodeSample(enc);
+      C.encodeUntil(enc, mark, rand(40));
+      device.queue.submit([enc.finish()]);
+      frames++;
+      if (frames % 8 === 0) {
+        const c = await C.readControl();
+        if (c.t >= tEnd && c.dt === 0) break;
+      }
+      if (frames > 20000) throw new Error('never reached the end');
+    }
+  } else {
+    for (let t = chunk; t <= tEnd; t += chunk) {
+      await P.runUntil(t, 'auto');
+      n1.sample();
+      await M.runUntil(t, 'auto');
+      n2.sample();
+      await C.runUntil(t, 'auto');
+    }
+  }
+  const [cs, ms, cc, mc, pc, cst] = await Promise.all([C.readState(), M.readState(), C.readControl(), M.readControl(), P.readControl(), C.readStats()]);
+  let childMax = -1e9;
+  for (let k = 0; k < cn * cn; k++) childMax = Math.max(childMax, cst[4 * k] - Math.max(0, cz[k]));
+  for (const x of [n2, n1, C, M, P]) x.destroy();
+  return { child: b64(cs.eta), mid: b64(ms.eta), t: [pc.t, mc.t, cc.t], steps: [pc.steps, mc.steps, cc.steps], bad: pc.bad + mc.bad + cc.bad, frames, childMax };
 };
 
 window.harnessReady = true;

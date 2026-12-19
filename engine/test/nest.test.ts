@@ -15,6 +15,23 @@ afterAll(async () => { await harness?.close(); });
 
 const run = (input: NestTestInput) => harness.page.evaluate((x) => window.nestTest(x), input as never) as Promise<NestTestOutput>;
 
+describe('three grids in a chain (Gulf -> bay -> street)', () => {
+  it('a wave reaches the innermost grid, and live frames give what lockstep gives', async () => {
+    const lock = await harness.page.evaluate(() => window.nest3({ live: 0 }));
+    expect(lock.bad).toBe(0);
+    expect(lock.t).toEqual([1800, 1800, 1800]);
+    expect(lock.childMax).toBeGreaterThan(0.05);   // the wave arrived and raised the inner grid's water
+    for (const seed of [1, 2, 3]) {
+      const live = await harness.page.evaluate((s) => window.nest3({ live: s }), seed);
+      expect(live.frames).toBeGreaterThan(50);
+      expect(live.bad).toBe(0);
+      expect([live.t, live.steps]).toEqual([lock.t, lock.steps]);
+      expect(live.child).toBe(lock.child);
+      expect(live.mid).toBe(lock.mid);
+    }
+  }, 600_000);
+});
+
 /** The child's surface averaged back onto the parent cells it covers. */
 function coarsen(o: Awaited<ReturnType<typeof run>>, ratio: number) {
   const c = f32(o.childEta);
