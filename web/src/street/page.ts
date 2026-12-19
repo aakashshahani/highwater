@@ -15,16 +15,18 @@ import { StreetScene, type StreetFeatures } from './scene';
 interface Spot { name: string; x: number; y: number; yaw: number }
 interface Place { title: string; storm: string; from: number; saved: number; lat: number; lon: number; spots: Spot[] }
 
-// Standpoints: road points where the validated street run puts Helene's water 1.15-1.31 m deep
-// (validate/out/street_helene-2024_shore-acres.json), on four different streets.
+// Standpoints: road points still dry when the page opens (hour 49) where the validated street
+// run floods them within the half hour after, 0.93-1.31 m deep at the peak
+// (validate/out/street_helene-2024_shore-acres.json, first wet times and highest water), on four
+// different streets; each looks along its street.
 const PLACES: Record<string, Place> = {
   'shore-acres': {
     title: 'Shore Acres, St. Petersburg', storm: 'helene-2024', from: 44, saved: 49, lat: 27.811, lon: -82.6045,
     spots: [
-      { name: 'Shore Acres Boulevard NE', x: 688, y: 588, yaw: 0.9 },
-      { name: 'Huntington Street NE', x: 961, y: 1363, yaw: 2.4 },
-      { name: 'Montana Avenue NE', x: 1099, y: 1901, yaw: -0.6 },
-      { name: 'Connecticut Avenue NE', x: 1251, y: 930, yaw: 3.6 },
+      { name: 'Huntington Street NE', x: 961, y: 1363, yaw: 0.32 },
+      { name: 'Venetian Place NE', x: 1438, y: 1254, yaw: -1.01 },
+      { name: 'Venetian Boulevard NE', x: 727, y: 1841, yaw: 1.46 },
+      { name: 'Shore Acres Boulevard NE', x: 568, y: 1039, yaw: 3.07 },
     ],
   },
 };

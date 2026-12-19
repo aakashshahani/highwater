@@ -367,8 +367,9 @@ fn fs_mark(o: MarkOut) -> @location(0) vec4f {
   let body = y > 0.85 && y < 1.48 && x < 0.21 - max(0.0, y - 1.38) * 0.8;
   let legs = y <= 0.85 && x > 0.02 && x < 0.15;
   if (!(head || body || legs)) { discard; }
-  // dark rain gear: readable against the water at night and against grey daylight
-  return vec4f(fogged(vec3f(0.10, 0.11, 0.13) * min(0.4 + lit * 6.0 * V.misc.y, vec3f(2.2)), o.world), 1.0);
+  // a yellow rain jacket over dark trousers: readable against the water by night and by day
+  let cloth = select(vec3f(0.08, 0.09, 0.11), vec3f(0.85, 0.66, 0.10), y > 0.85);
+  return vec4f(fogged(cloth * min(0.35 + lit * 5.0 * V.misc.y, vec3f(1.6)), o.world), 1.0);
 }
 
 // ------------------------------------------------------------------ sky
