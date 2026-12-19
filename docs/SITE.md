@@ -92,6 +92,13 @@ No loading screen of a video: the first thing you see is the simulation running.
   the commit). A run resumed from it gives the validated hindcast's highest water in every
   bay cell (`web/scripts/parity.mjs helene-2024 36`). From there every frame is computed on
   the visitor's device. The page says so.
+- **A slow device skips ahead.** An iPhone 16 computed about 0.08 storm hours a second
+  (before the engine skipped held steps and dry tiles, about 20% faster), so the story keeps
+  saved states at the start of later chapters (hours 40, 47, 49) too. A reader who stays in a
+  chapter the model is over an hour short of gets the run restarted from that chapter's saved
+  state, with a line saying so; slow devices fetch the next one ahead. Each is the same model
+  saved, checked like the first (parity from each hour), and packed without loss to about
+  4 MB (`web/src/pack.ts`).
 - **Time only runs forward.** Scrolling moves the camera and asks for a later hour; the
   model gets there as fast as the device allows (a small "computing" figure shows when it
   is behind). Scrolling back moves the camera back but not the water: nothing is replayed
