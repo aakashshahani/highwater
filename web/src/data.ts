@@ -1,5 +1,6 @@
 // Loading the grids and storms the app ships with (copied into public/data by
 // scripts/prepare.mjs from the pipeline's output).
+import { PACK_FORMAT, bedHash, unpack } from './pack';
 export interface Grid {
   name: string;
   nx: number;
@@ -54,19 +55,19 @@ export interface Checkpoint {
 
 export async function loadCheckpoint(storm: string, hour: number, shelf: Grid, bay: Grid): Promise<Checkpoint> {
   const name = `checkpoints/${storm}_h${hour}`;
-  const meta = await loadJSON<{ storm: string; t: number; shelf: { nx: number; ny: number; tComp: number }; bay: { nx: number; ny: number; tComp: number }; layout: string[] }>(`${name}.json`);
+  const meta = await loadJSON<{ storm: string; t: number; format?: number; beds?: string[];
+    shelf: { nx: number; ny: number; tComp: number }; bay: { nx: number; ny: number; tComp: number } }>(`${name}.json`);
+  if (meta.format !== PACK_FORMAT) throw new Error(`${name}: format ${meta.format ?? 1}, this site reads ${PACK_FORMAT}; remake it`);
   for (const g of [meta.shelf, meta.bay]) if (!Number.isFinite(g.tComp)) throw new Error(`${name}: no clock compensation saved; remake it`);
   if (meta.storm !== storm || meta.t !== hour * 3600) throw new Error(`${name}: holds ${meta.storm} at ${meta.t} s`);
   for (const [g, m] of [[shelf, meta.shelf], [bay, meta.bay]] as const) {
     if (g.nx !== m.nx || g.ny !== m.ny) throw new Error(`${name}: made for a ${m.nx}x${m.ny} ${g.name} grid, not ${g.nx}x${g.ny}`);
   }
+  // unpacked against the very beds it was packed with (XOR), or the state would come back wrong
+  const beds = [bedHash(shelf.z), bedHash(bay.z)];
+  if (meta.beds?.[0] !== beds[0] || meta.beds?.[1] !== beds[1]) throw new Error(`${name}: made on other grids (bed ${meta.beds} here ${beds})`);
   const r = await fetch(`${BASE}${name}.bin`);
   if (!r.ok) throw new Error(`could not load ${name}.bin (${r.status})`);
-  const all = new Float32Array(await r.arrayBuffer());
-  const ns = shelf.nx * shelf.ny, nb = bay.nx * bay.ny;
-  if (all.length !== 7 * (ns + nb)) throw new Error(`${name}.bin: ${all.length} values, expected ${7 * (ns + nb)}`);
-  let at = 0;
-  const take = (n: number) => all.subarray(at, (at += n));
-  const grid = (n: number, tComp: number) => ({ eta: take(n), hu: take(n), hv: take(n), stats: take(4 * n), tComp });
-  return { storm, t: meta.t, shelf: grid(ns, meta.shelf.tComp), bay: grid(nb, meta.bay.tComp) };
+  const [s, b] = unpack(new Uint8Array(await r.arrayBuffer()), [shelf.z, bay.z]);
+  return { storm, t: meta.t, shelf: { ...s, tComp: meta.shelf.tComp }, bay: { ...b, tComp: meta.bay.tComp } };
 }

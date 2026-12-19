@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import { createServer } from 'vite';
+import { PACK_FORMAT, bedHash, pack } from '../src/pack.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const storm = process.argv[2];
@@ -45,23 +46,27 @@ const got = await page.evaluate(async () => {
     const [s, st, c] = await Promise.all([sim.readState(), sim.readStats(), sim.readControl()]);
     return { eta: Array.from(s.eta), hu: Array.from(s.hu), hv: Array.from(s.hv), stats: Array.from(st), t: c.t, tComp: c.tComp, bad: c.bad };
   };
-  return { shelf: await grab(run.shelf), bay: await grab(run.bay), nx: [window.__hw.shelf.nx, window.__hw.bay.nx], ny: [window.__hw.shelf.ny, window.__hw.bay.ny] };
+  return { shelf: await grab(run.shelf), bay: await grab(run.bay), nx: [window.__hw.shelf.nx, window.__hw.bay.nx], ny: [window.__hw.shelf.ny, window.__hw.bay.ny],
+    z: [Array.from(window.__hw.shelf.z), Array.from(window.__hw.bay.z)] };
 });
 await browser.close();
 await server.close();
 if (errors.length || got.shelf.bad || got.bay.bad || got.shelf.t !== t || got.bay.t !== t) {
   throw new Error(`not saved: ${JSON.stringify({ errors, bad: [got.shelf.bad, got.bay.bad], t: [got.shelf.t, got.bay.t] })}`);
 }
-const parts = [];
-for (const g of [got.shelf, got.bay]) for (const k of ['eta', 'hu', 'hv', 'stats']) parts.push(Float32Array.from(g[k]));
-const blob = Buffer.concat(parts.map((a) => Buffer.from(a.buffer)));
+// packed without loss (src/pack.ts): the surface and highest surface XOR the bed, statistics
+// as planes, bytes grouped
+const beds = got.z.map((z) => Float32Array.from(z));
+const state = (g) => ({ eta: Float32Array.from(g.eta), hu: Float32Array.from(g.hu), hv: Float32Array.from(g.hv), stats: Float32Array.from(g.stats) });
+const blob = Buffer.from(pack([{ state: state(got.shelf), z: beds[0] }, { state: state(got.bay), z: beds[1] }]));
 const out = join(root, '..', 'data', 'out', 'checkpoints');
 mkdirSync(out, { recursive: true });
 const name = `${storm}_h${hour}`;
 writeFileSync(join(out, `${name}.bin`), blob);
 writeFileSync(join(out, `${name}.json`), JSON.stringify({
   storm, hour, t, shelf: { nx: got.nx[0], ny: got.ny[0], tComp: got.shelf.tComp }, bay: { nx: got.nx[1], ny: got.ny[1], tComp: got.bay.tComp },
-  layout: ['shelf eta', 'shelf hu', 'shelf hv', 'shelf stats x4', 'bay eta', 'bay hu', 'bay hv', 'bay stats x4'],
+  format: PACK_FORMAT, beds: beds.map(bedHash),
+  layout: 'src/pack.ts: per grid (shelf, bay) eta^bed, hu, hv, highest^bed, time of highest, first wet time, top speed; bytes grouped',
   commit: git('rev-parse --short HEAD'), dirty, sha256: createHash('sha256').update(blob).digest('hex').slice(0, 16),
   made: new Date().toISOString(),
 }, null, 1));
