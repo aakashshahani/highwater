@@ -20,7 +20,7 @@ named. Open items are listed as open, never left out.
 - [x] Exact solutions: wet and dry dam breaks, Thacker's bowl, wind setup, inertial oscillation, inverse barometer, friction decay (`ref/tests`)
 - [x] Well balanced: a lake at rest stays still (float64 to 1e-12, float32 exactly)
 - [x] Mass conserved: closed basins in tests, and the real shelf grid under Helene for 66 h with wetting and drying (1.8e-10 relative)
-- [x] GPU matches the float64 reference on every test case, and on a full Helene run to the centimetre at every gauge
+- [x] GPU matches the float64 reference on every test case, and on a full 66 h Helene run of the Gulf grid within 1.2 mm at all 22 gauges (same cells, same settings, current engine: `validate/hindcast_ref.py`, `validate/out/hindcast_ref_helene-2024.json`)
 - [x] Convergence (`validate/convergence.md`): forcing every 60 s, CFL 0.30 and a 1.25 km Gulf grid change no Tampa Bay gauge by more than 2 cm in Helene or Ian; a 100 m bay grid changes four of five gauges by at most 2 cm. East Bay is not converged (0.40 m, 0.28 m) and is left out of averages under a fixed 5 cm rule
 - [x] Ian's set-down shortfall is not resolution: St. Petersburg reads -1.49 m on every grid (measured -2.06 m)
 - [x] Open boundaries: the held-level edge first used on the Gulf grid reflected 80% of an outgoing wave (measured); open-sea edges now radiate (characteristic boundary: outgoing invariant from inside, incoming from the outside sea at the inverse barometer), reflecting 0.00% in the reference and under 1% on the GPU, while still bringing a raised outside level in (`ref/tests/test_swe.py`, `engine/test/engine.test.ts`)
