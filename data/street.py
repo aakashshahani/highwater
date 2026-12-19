@@ -38,7 +38,9 @@ from rasterio.warp import reproject
 
 from terrain import OUT, RAW, UTM17
 
-DX = 5.0
+# cell size: 5 m; STREET_DX=10 makes the lighter grid phones run (named <place>-10m)
+DX = float(__import__("os").environ.get("STREET_DX", 5.0))
+SUFFIX = "" if DX == 5.0 else f"-{int(DX)}m"
 BAY = {"x0": 301950.0, "y0": 3020250.0, "dx": 150.0}   # data/out/grids/bay.npz meta
 S3 = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem"
 NGS2019 = f"/vsicurl/{S3}/NGS_TampaBay_Topobathy_DEM_2019_9278/NGS_TampaBay_Topobathy_DEM_2019_m9278_EPSG-6346.vrt"
@@ -169,14 +171,14 @@ def main(place: str) -> None:
     z = np.where(block, z_ground + np.maximum(heights[ids], 3.0), z_ground)
     X, Y = np.meshgrid(x0 + (np.arange(nx) + 0.5) * DX, y0 + (np.arange(ny) + 0.5) * DX)
     lon, lat = Transformer.from_crs(UTM17, "EPSG:4326", always_xy=True).transform(X, Y)
-    meta = {"name": f"street_{place}", "crs": "EPSG:26917", "datum": "NAVD88", "x0": x0, "y0": y0, "dx": DX, "nx": nx, "ny": ny,
+    meta = {"name": f"street_{place}{SUFFIX}", "crs": "EPSG:26917", "datum": "NAVD88", "x0": x0, "y0": y0, "dx": DX, "nx": nx, "ny": ny,
             "parent": "bay", "parent_cell": parent_cell, "lidar_gaps_filled": holes, "buildings": len(blds),
             "heights_estimated": int(sum(e for _, _, e in blds)),
             "sources": ["NOAA NGS 2019 Tampa Bay topobathy lidar (1 m)", "OpenStreetMap buildings (ODbL)"]}
     OUT.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(OUT / f"street_{place}.npz", z=z.astype(np.float32), ground=z_ground.astype(np.float32),
+    np.savez_compressed(OUT / f"street_{place}{SUFFIX}.npz", z=z.astype(np.float32), ground=z_ground.astype(np.float32),
                         building=ids.astype(np.int32), lat=lat.astype(np.float32), lon=lon.astype(np.float32), meta=json.dumps(meta))
-    (OUT.parent / "street").mkdir(parents=True, exist_ok=True)
+    (OUT.parent / "street").mkdir(parents=True, exist_ok=True)   # footprints and roads, the same at any cell size
     (OUT.parent / "street" / f"{place}_buildings.json").write_text(json.dumps({
         "place": place, "origin": [x0, y0], "attribution": "© OpenStreetMap contributors (ODbL)",
         "buildings": [{"ring": [[round(a, 2), round(b, 2)] for a, b in ring], "h": round(h, 1), "est": est} for ring, h, est in blds],

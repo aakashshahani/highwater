@@ -32,7 +32,8 @@ await page.setViewport({ width: 800, height: 500 });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-await page.goto(place ? `http://localhost:${port}/?street=${place}&start&speed=21600` : `http://localhost:${port}/?storm=${storm}&from=0&view=gulf&speed=21600`);
+// a place ending -10m is the lighter street grid phones run (?lite)
+await page.goto(place ? `http://localhost:${port}/?street=${place.replace(/-10m$/, '')}&start&speed=21600${place.endsWith('-10m') ? '&lite' : '&fine'}` : `http://localhost:${port}/?storm=${storm}&from=0&view=gulf&speed=21600`);
 await page.waitForFunction(() => window.__hw?.run, { timeout: 300_000, polling: 250 });
 const t = hour * 3600;
 await page.evaluate((x) => window.__hw.stopAt(x), t);

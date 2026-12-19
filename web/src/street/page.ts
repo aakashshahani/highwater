@@ -62,7 +62,7 @@ export async function streetMain(placeId: string) {
     <div class="readout" data-el="readout"><div class="where" data-el="where"></div><div class="depth" data-el="depth">loading</div><div class="sub2" data-el="detail"></div></div>
     <nav class="controls street"><div class="spots" data-el="spots"></div>
       <div class="transport"><button data-el="play">Pause</button><div class="speeds" data-el="speeds"></div></div></nav>
-    <footer class="note">Water computed on this device: the Gulf, Tampa Bay and this street grid (5 m cells), nested. Ground: NOAA lidar.
+    <footer class="note">Water computed on this device: the Gulf, Tampa Bay and this street grid (<span data-el="cells"></span> cells), nested. Ground: NOAA lidar.
       Buildings: © OpenStreetMap contributors. The model leaves out the tide and the sea's height before the storm, together
       about 0.4 m more at Helene's peak here. Not a forecast.</footer>
     <div class="status" data-el="status">Starting</div></div>`;
@@ -73,10 +73,14 @@ export async function streetMain(placeId: string) {
     el('title').textContent = place.title;
     el('storm').textContent = STORMS[place.storm].name;
     const params = new URLSearchParams(location.search);
+    const lite = params.has('lite') || (!params.has('fine') && /iPhone|iPad|Android/.test(navigator.userAgent));
+    // phones run the 10 m street grid (an eighth of the work), computers the 5 m one
+    const gridId = `${placeId}${lite ? '-10m' : ''}`;
+    el('cells').textContent = lite ? '10 m' : '5 m';
     const { device } = await gpu();
     status('Loading the Gulf, Tampa Bay and the street');
     const [shelf, bay, street, features, storm] = await Promise.all([
-      loadGrid('shelf'), loadGrid('bay'), loadGrid(`street_${placeId}`),
+      loadGrid('shelf'), loadGrid('bay'), loadGrid(`street_${gridId}`),
       loadJSON<StreetFeatures>(`street/${placeId}_buildings.json`), loadJSON<StormAsset>(`storms/${place.storm}.json`),
     ]);
     if (!street.ground) throw new Error('the street grid has no ground layer');
@@ -85,12 +89,11 @@ export async function streetMain(placeId: string) {
     const fromStart = params.has('start');
     const cp = fromStart
       ? await loadCheckpoint(place.storm, place.from, shelf, bay)
-      : await loadCheckpoint(place.storm, place.saved, shelf, bay, { place: placeId, grid: street });
+      : await loadCheckpoint(place.storm, place.saved, shelf, bay, { place: gridId, grid: street });
     const run = await Run.start(device, shelf, bay, storm, place.storm, cp, { street: { grid: street, from: place.from * 3600 } });
     if (import.meta.env.DEV) Object.assign(window, { __hw: { run, shelf, bay, street } });
 
     const canvas = document.getElementById('view') as HTMLCanvasElement;
-    const lite = params.has('lite') || /iPhone|iPad|Android/.test(navigator.userAgent);
     let spot = place.spots[0];
     const view = (s: Spot) => ({ x: s.x, y: s.y, z: 0, distance: 11, yaw: s.yaw, pitch: 0.2 });
     const camera = new StreetCamera(canvas, { ...view(spot), z: street.ground[Math.floor(spot.y / street.dx) * street.nx + Math.floor(spot.x / street.dx)] + 1.2 });
