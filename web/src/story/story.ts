@@ -117,7 +117,8 @@ export function chapters(data: StoryData, milton: StoryData, at: (lat: number, l
           ground that is normally dry, the city lights go out.</p>
         ${table(data.gauges, now)}
         <p class="fine">City lights: NASA Black Marble 2016. Going dark shows where the model puts water on
-          the ground, not where power failed.</p>`,
+          the ground, not where power failed.</p>
+        <p><a href="?street=shore-acres">Stand in Shore Acres as the water comes in</a></p>`,
     },
     {
       id: 'milton', storm: 'milton-2024', hours: [57, 62.5],

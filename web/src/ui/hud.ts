@@ -12,7 +12,7 @@ export class Hud {
       <header class="brand">
         <div class="name">highwater</div>
         <div class="sub">a hurricane's storm surge, computed live on your device</div>
-        <nav class="links"><a href="?story">The story</a><a href="?whatif=milton-2024&north=50">What if</a><a href="proof.html">How well it works</a></nav>
+        <nav class="links"><a href="?story">The story</a><a href="?street=shore-acres">Street level</a><a href="?whatif=milton-2024&north=50">What if</a><a href="proof.html">How well it works</a></nav>
       </header>
       <div class="clock"><div class="storm" data-el="storm"></div><div class="when" data-el="when"></div>
         <div class="bar"><div data-el="progress"></div></div><div class="pace" data-el="pace"></div></div>
