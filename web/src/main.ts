@@ -34,6 +34,10 @@ const MOON = (() => {
 })();
 // the story's storms and the checkpoint hour each starts from (web/scripts/checkpoint.mjs)
 const STORY_FROM: Record<string, number> = { 'helene-2024': 36, 'milton-2024': 56 };
+// where each storm opens: a couple of hours before its climax in Tampa Bay (Helene's surge,
+// Idalia's surge, Milton's and Ian's blowout), from the model's own saved state there, so the
+// first seconds show what the model is for; "From the start" runs the whole storm
+const STORM_MOMENT: Record<string, number> = { 'helene-2024': 49, 'milton-2024': 58, 'ian-2022': 53, 'idalia-2023': 38 };
 // chapter starts a device that falls behind skips ahead to, from the model's own saved state
 // at that hour (same checkpoints), so a slow phone waits within a chapter, not for the story
 const STORY_JUMPS: Record<string, number[]> = { 'helene-2024': [40, 47, 49] };
@@ -170,6 +174,8 @@ async function main() {
       bay: { x: 8_000, y: 4_000, distance: 95_000, pitch: 0.8, yaw: 0.15 },
     };
     const params = new URLSearchParams(location.search);
+    // the plain map opens at the storm's moment, over the bay (?from=0 runs from the start)
+    const atMoment = !params.has('story') && !params.has('whatif') && !params.has('from');
     // ?cam=x,y,distance,pitch,yaw (metres from the bay's centre, radians) for an exact view
     const cam = (params.get('cam') ?? '').split(',').map(Number);
     // a tall, narrow screen: pull back to keep the width in view, look more from above, and
@@ -183,7 +189,7 @@ async function main() {
     };
     const start = cam.length === 5 && cam.every(Number.isFinite)
       ? { x: cam[0], y: cam[1], distance: cam[2], pitch: cam[3], yaw: cam[4] }
-      : portrait(VIEWS[params.get('view') ?? 'gulf'] ?? VIEWS.gulf);
+      : portrait(VIEWS[params.get('view') ?? (atMoment ? 'bay' : 'gulf')] ?? VIEWS.gulf);
     const camera = new Camera(canvas, start);
 
     // ?story: the scrolling story (Helene, from the hour-36 checkpoint)
@@ -195,7 +201,7 @@ async function main() {
     let id = storyMode ? 'helene-2024' : whatIf ?? params.get('storm') ?? 'helene-2024';
     if (!STORMS[id]) id = 'helene-2024';
     // ?from=<hour>: start from the saved model state at that hour of the storm (story mode)
-    const fromHour = storyMode ? STORY_FROM[id] : params.has('from') ? Number(params.get('from')) : NaN;
+    const fromHour = storyMode ? STORY_FROM[id] : params.has('from') ? Number(params.get('from')) : atMoment ? STORM_MOMENT[id] : NaN;
     // saved states, each loaded once however many ask for it
     const saved = new Map<string, Promise<Checkpoint>>();
     const loadSaved = (sid: string, hour: number) => {
@@ -204,7 +210,7 @@ async function main() {
       if (!p) { p = loadCheckpoint(sid, hour, shelf, bay); saved.set(key, p); p.catch(() => saved.delete(key)); }
       return p;
     };
-    const checkpoint = Number.isFinite(fromHour) ? await loadSaved(id, fromHour) : undefined;
+    const checkpoint = Number.isFinite(fromHour) && fromHour > 0 ? await loadSaved(id, fromHour) : undefined;
     const real = await loadJSON<StormAsset>(`storms/${id}.json`);
     // what-if: the real track's validated highest water in every bay cell, to draw the moved storm's against
     let realMax: Float32Array | undefined;
@@ -259,13 +265,26 @@ async function main() {
         const [x, y] = toUTM17(s.lat, s.lon);
         return { id: s.id, name: s.name, x: x - cx, y: y - cy };
       });
+      // the Tampa Bay gauges' probe cells on the bay grid (the cells the validation scores),
+      // read live for their labels
+      const sg = await loadJSON<{ gauges: { id: string; grid: string; cell: number; unresolved: string | null }[] }>(`story/${id}.json`);
+      probes = sg.gauges.filter((p) => p.grid === 'bay' && gauges.some((m) => m.id === p.id));
+      for (const p of probes) if (p.unresolved) gauges.find((m) => m.id === p.id)!.note = 'not resolved by the grid';
+      levelHistory = [];
     };
+    let probes: { id: string; cell: number; unresolved: string | null }[] = [];
+    let levelHistory: { t: number; v: number[] }[] = [];
+    let levelReading = false;
+    let levelsAt = 0;
     let storm = whatIf ? shiftStorm(real, north, 0) : real;
     await describe(storm);
     hud.ready(Object.entries(STORMS).map(([k, v]) => ({ id: k, name: v.name })), id);
 
     let playing = true;
-    let speed = Number(params.get('speed') ?? 3600);  // simulated seconds per real second
+    // opening at the moment: half an hour a second, so the surge takes a few seconds to come in
+    let speed = Number(params.get('speed') ?? (checkpoint && !storyMode ? 1800 : 3600));  // simulated seconds per real second
+    hud.setSpeed(speed);
+    hud.setFromStart(!checkpoint);
     let target = checkpoint?.t ?? 0;
     let simT = target;     // where the GPU actually is (read back every few frames)
     let last = performance.now();
@@ -276,28 +295,42 @@ async function main() {
     // each timed from when the one before it finished, sizing the next (in cell-steps).
     // ?budget=<cell-steps> pins it (to try a slow device on a fast one).
     const pinned = Number(params.get('budget'));
-    const FRAME_MS = 12;
+    // the model's share of a frame: 12 ms, or 60% of the frame when frames are longer (a 30 fps
+    // device, e.g. an iPhone in Low Power Mode, would otherwise get half the model per second),
+    // at most 30 ms; drawing always keeps the other 40%, so a busy GPU settles rather than spirals
+    let frameEma = 16.7;
+    const modelMs = () => Math.min(30, Math.max(12, 0.6 * frameEma));
     let budget = pinned > 0 ? pinned : 1.0e6;
     let inFlight = 0;
     let lastDone = 0;
     hud.onPlay = () => { playing = !playing; hud.setPlaying(playing); };
     hud.onSpeed = (s) => { speed = s; };
-    hud.onStorm = async (next) => {
-      if (next === id) return;
+    // a storm at its moment (from its saved state, over the bay) or from its start (the Gulf)
+    const begin = async (next: string, fromStart: boolean) => {
       playing = false;
       hud.status(`Loading ${STORMS[next].name}`);
-      run.destroy();
+      const old = run;
       id = next;
       storm = await loadJSON<StormAsset>(`storms/${id}.json`);
-      run = await Run.start(device, shelf, bay, storm, id);
+      const cp = fromStart ? undefined : await loadSaved(id, STORM_MOMENT[id]);
+      run = await Run.start(device, shelf, bay, storm, id, cp);
       attach();
       await describe(storm);
-      target = 0;
-      simT = 0;
+      target = cp?.t ?? 0;
+      simT = target;
+      speed = fromStart ? 10800 : 1800;
+      hud.setSpeed(speed);
+      hud.setFromStart(fromStart);
+      camera.flyTo(portrait(fromStart ? VIEWS.gulf : VIEWS.bay));
       playing = true;
+      hud.setPlaying(true);
       hud.status('');
-      history.replaceState(null, '', `?storm=${id}`);
+      history.replaceState(null, '', `?storm=${id}${fromStart ? '&from=0' : ''}`);
+      await device.queue.onSubmittedWorkDone();
+      old.destroy();
     };
+    hud.onStorm = (next) => { if (next !== id) begin(next, false).catch((e) => hud.error(`Could not load ${STORMS[next].name}: ${e}`)); };
+    hud.onRestart = (fromStart) => { begin(id, fromStart).catch((e) => hud.error(`Could not restart: ${e}`)); };
     hud.setPlaying(true);
     hud.status('');
 
@@ -412,6 +445,7 @@ async function main() {
     const loop = (now: number) => {
       const dtReal = Math.min((now - last) / 1000, 0.1);
       lab.frame((now - last) / 1000);
+      if (now - last < 200) frameEma += (now - last - frameEma) * 0.05;   // not across a hidden tab
       last = now;
       if (panel) {
         const gs = panel.gauges;
@@ -455,6 +489,26 @@ async function main() {
           story.show(nowFor, (sid, t) => clockText((live.get(sid)?.run ?? run).epoch0 + t));
         }
       } else if (playing) target = Math.min(run.duration, stopAt, target + Math.min(speed * dtReal, whatIf ? 300 : Infinity));
+      // the gauges' live water levels on the map, their highest so far, and which way they move
+      if (!story && !panel && probes.length && !levelReading && now - levelsAt > 300) {
+        levelReading = true;
+        levelsAt = now;
+        const r = run, t = simT, ps = probes, cells = ps.map((p) => p.cell);
+        Promise.all([r.bay.readCells(cells), r.bay.readCells(cells, 'max')]).then(([v, hi]) => {
+          if (r !== run || ps !== probes) return;
+          levelHistory.push({ t, v: Array.from(v) });
+          while (levelHistory.length > 2 && levelHistory[1].t <= t - 900) levelHistory.shift();
+          const then = levelHistory[0];
+          ps.forEach((p, i) => {
+            const g = gauges.find((m) => m.id === p.id);
+            if (!g) return;
+            g.level = v[i];
+            g.peak = hi[i] > -1e29 ? hi[i] : undefined;
+            const d = then && t - then.t >= 600 ? v[i] - then.v[i] : 0;
+            g.trend = d > 0.03 ? 1 : d < -0.03 ? -1 : 0;
+          });
+        }).catch((e) => console.error(e)).finally(() => { levelReading = false; });
+      }
       // never ask for more than the GPU can deliver: keep within half a second of play
       target = Math.min(target, simT + speed * 0.5);
       const enc = device.createCommandEncoder();
@@ -482,7 +536,7 @@ async function main() {
           const ms = Math.max(now - Math.max(t0, lastDone), 0.5);   // this chunk's own time
           lastDone = now;
           // move a fifth of the way toward what fits the target at the rate just measured
-          if (!(pinned > 0) && r === run) budget = Math.min(2e8, Math.max(2e5, 0.8 * budget + 0.2 * (encoded / ms) * FRAME_MS));
+          if (!(pinned > 0) && r === run) budget = Math.min(2e8, Math.max(2e5, 0.8 * budget + 0.2 * (encoded / ms) * modelMs()));
         }).finally(() => { inFlight--; });
       }
       if (++frame % 8 === 0 && !adapting) {

@@ -3,7 +3,13 @@
 import { project, type Mat4 } from '../render/math';
 
 export interface TrackPoint { t: number; x: number; y: number }       // world metres, seconds since start
-export interface GaugeMark { id: string; name: string; x: number; y: number; level?: number }
+export interface GaugeMark {
+  id: string; name: string; x: number; y: number;
+  level?: number;   // the model's water level now (m above normal; the model has no tide)
+  peak?: number;    // its highest so far in this run
+  trend?: number;   // 1 rising, -1 falling, 0 steady (over the last quarter hour)
+  note?: string;    // e.g. that the grid does not resolve this gauge
+}
 
 export class Overlay {
   private canvas: HTMLCanvasElement;
@@ -60,8 +66,13 @@ export class Overlay {
       }
     }
 
-    // gauges: a dot always; the name and level once the bay fills the view
+    // gauges: a dot always; the name and level once the bay fills the view. Each card goes
+    // right of its dot, else left, below or above, wherever it covers no card already drawn
     const labels = distance < 260_000;
+    const taken: [number, number, number, number][] = [];
+    const free = (x: number, y: number, bw: number, bh: number) =>
+      x >= 2 && x + bw <= w - 2 && y >= 2 && y + bh <= h - 2
+      && taken.every(([a, b, cw, ch]) => x + bw < a || x > a + cw || y + bh < b || y > b + ch);
     c.font = '11px Inter, system-ui, sans-serif';
     for (const g of gauges) {
       const s = at(g.x, g.y);
@@ -71,9 +82,42 @@ export class Overlay {
       c.fillStyle = '#5ad7ff';
       c.fill();
       if (labels) {
-        const text = g.level === undefined ? g.name : `${g.name}  ${g.level >= 0 ? '+' : ''}${g.level.toFixed(2)} m`;
-        c.fillStyle = 'rgba(232,238,246,0.85)';
-        c.fillText(text, s[0] + 7, s[1] + 4);
+        if (g.level === undefined) {
+          c.font = '11px Inter, system-ui, sans-serif';
+          c.fillStyle = 'rgba(232,238,246,0.85)';
+          c.fillText(g.name, s[0] + 7, s[1] + 4);
+          continue;
+        }
+        // a small card: the name, the level now (large) with its direction, the highest so far
+        const sign = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)} m`;
+        const arrow = g.trend === 1 ? ' ↑' : g.trend === -1 ? ' ↓' : '';
+        const big = sign(g.level) + arrow;
+        const small = [g.peak !== undefined ? `highest ${sign(g.peak)}` : '', g.note ?? ''].filter(Boolean).join(' · ');
+        c.font = '600 15px "IBM Plex Mono", monospace';
+        const wBig = c.measureText(big).width;
+        c.font = '11px Inter, system-ui, sans-serif';
+        const wName = c.measureText(g.name).width, wSmall = c.measureText(small).width;
+        const bw = Math.max(wBig, wName, wSmall) + 14, bh = small ? 52 : 38;
+        const spots: [number, number][] = [[s[0] + 8, s[1] - 12], [s[0] - 8 - bw, s[1] - 12], [s[0] - bw / 2, s[1] + 8], [s[0] - bw / 2, s[1] - 8 - bh]];
+        const spot = spots.find(([x, y]) => free(x, y, bw, bh));
+        if (!spot) continue;   // no room: the dot alone
+        const [x0, y0] = spot;
+        taken.push([x0, y0, bw, bh]);
+        c.fillStyle = 'rgba(6,10,18,0.72)';
+        c.beginPath();
+        c.roundRect(x0, y0, bw, bh, 6);
+        c.fill();
+        c.fillStyle = 'rgba(232,238,246,0.75)';
+        c.fillText(g.name, x0 + 7, y0 + 13);
+        const hue = g.level > 0.9 ? '#ff8c29' : g.level > 0.3 ? '#fadb4c' : g.level < -0.3 ? '#a99cff' : '#e8eef6';
+        c.font = '600 15px "IBM Plex Mono", monospace';
+        c.fillStyle = hue;
+        c.fillText(big, x0 + 7, y0 + 31);
+        if (small) {
+          c.font = '11px Inter, system-ui, sans-serif';
+          c.fillStyle = 'rgba(232,238,246,0.55)';
+          c.fillText(small, x0 + 7, y0 + 45);
+        }
       }
     }
   }

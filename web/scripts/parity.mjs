@@ -10,7 +10,7 @@ import { createServer } from 'vite';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const storm = process.argv[2] ?? 'helene-2024';
-const from = process.argv[3] ? `&from=${Number(process.argv[3])}` : '';
+const from = `&from=${Number(process.argv[3] ?? 0)}`;   // 0: from the storm's start (the page opens at its moment otherwise)
 const ref = JSON.parse(readFileSync(join(root, '..', 'validate', 'out', `hindcast_gpu_${storm}_bay.json`), 'utf8'));
 const refMax = new Float32Array(Buffer.from(ref.etaMax, 'base64').buffer.slice(0));
 const server = await createServer({ root, logLevel: 'error', server: { port: 0 } });
@@ -54,6 +54,6 @@ for (let k = 0; k < refMax.length; k++) {
 writeFileSync(join(root, '..', 'validate', 'out', 'debug', `parity_${storm}_etamax.bin`), Buffer.from(Float32Array.from(got.etaMax).buffer));
 const report = { worstRef: refMax[worstK], worstGot: got.etaMax[worstK], storm, from: process.argv[3] ? Number(process.argv[3]) : 0, minutes: +minutes.toFixed(1), bayT: got.bay.t, shelfT: got.shelf.t, bad: got.bay.bad + got.shelf.bad,
   compared, worstDiffM: worst, worstCell: worstK, cellsOver1mm: over1mm, pageErrors: errors };
-writeFileSync(join(root, '..', 'validate', 'out', 'debug', `parity_${storm}${from ? `_from${process.argv[3]}` : ''}.json`), JSON.stringify(report, null, 1));
+writeFileSync(join(root, '..', 'validate', 'out', 'debug', `parity_${storm}${Number(process.argv[3] ?? 0) ? `_from${process.argv[3]}` : ''}.json`), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1));
 process.exit(errors.length || report.bad || !(worst < 0.005) ? 1 : 0);

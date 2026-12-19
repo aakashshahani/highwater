@@ -3,6 +3,8 @@ export class Hud {
   onPlay = () => {};
   onSpeed = (_s: number) => {};
   onStorm = (_id: string) => {};
+  onRestart = (_fromStart: boolean) => {};
+  private fromStart = false;
   private els: Record<string, HTMLElement> = {};
 
   constructor(root: HTMLElement) {
@@ -20,12 +22,17 @@ export class Hud {
         <div class="transport">
           <button data-el="play" aria-label="Play or pause">Pause</button>
           <div class="speeds" data-el="speeds"></div>
+          <button class="restart" data-el="restart"></button>
         </div>
       </nav>
+      <div class="legend" data-el="legend"><div class="lt">Water on normally dry ground</div>
+        <div class="sw"><span><i style="background:#4f9efa"></i>&lt;1 ft</span><span><i style="background:#fadb4c"></i>1–3 ft</span><span><i style="background:#ff8c29"></i>3–6 ft</span><span><i style="background:#ed3833"></i>&gt;6 ft</span></div>
+        <div class="lt2">The bay brightens as the sea stands higher. Gauge labels: the model's water level above normal.</div></div>
       <footer class="note">Not a forecast. For hurricane decisions, follow the National Hurricane Center and your county's evacuation orders.<br>
         <span class="lights">City lights: NASA Black Marble 2016. They go dark where the model puts water on the ground, a picture of the flood, not of power outages.</span></footer>`;
     root.querySelectorAll<HTMLElement>('[data-el]').forEach((e) => { this.els[e.dataset.el!] = e; });
     this.els.play.addEventListener('click', () => this.onPlay());
+    this.els.restart.addEventListener('click', () => this.onRestart(!this.fromStart));
     const speeds: [string, number][] = [['30 min/s', 1800], ['1 h/s', 3600], ['3 h/s', 10800]];
     for (const [label, s] of speeds) {
       const b = document.createElement('button');
@@ -53,6 +60,17 @@ export class Hud {
       });
       this.els.storms.appendChild(b);
     }
+  }
+
+  /** Mark the speed button that is in use. */
+  setSpeed(s: number) {
+    this.els.speeds.querySelectorAll('button').forEach((b, k) => b.classList.toggle('on', [1800, 3600, 10800][k] === s));
+  }
+
+  /** Whether the run started at the storm's beginning; the button offers the other. */
+  setFromStart(on: boolean) {
+    this.fromStart = on;
+    this.els.restart.textContent = on ? 'To the surge' : 'From the start';
   }
 
   setPlaying(on: boolean) {

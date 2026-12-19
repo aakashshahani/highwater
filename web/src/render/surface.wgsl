@@ -3,7 +3,8 @@
 //
 // Look: cartographic night. Dark land with hill shading and 1 m contours (Florida
 // is low, and the contours show how low); the sea shaded by depth; the surge
-// glowing from cyan to white as it rises; land under water in teal.
+// glowing from cyan to white as it rises; land under water coloured by how deep the
+// water on it is, in the bands flood maps use (blue, yellow, orange, red).
 //
 // City lights come from NASA's Black Marble 2016 map. Where the model has put water
 // on the ground they fade out over a few minutes and stay out: a picture of where
@@ -260,6 +261,15 @@ fn dim_at(rim: f32) -> f32 {
   return mix(1.0 - V.style.w, 1.0, rim);
 }
 
+// Water standing on ground that is normally dry, by its depth, in the National Hurricane
+// Center's inundation bands: up to 1 ft (0.3 m) blue, 1-3 ft yellow, 3-6 ft orange, over 6 ft
+// (1.8 m) red; each band blends into the next over a few centimetres.
+fn flood_colour(h: f32) -> vec3f {
+  var c = mix(vec3f(0.31, 0.62, 0.98), vec3f(0.98, 0.86, 0.30), smoothstep(0.27, 0.33, h));
+  c = mix(c, vec3f(1.00, 0.55, 0.16), smoothstep(0.88, 0.95, h));
+  return mix(c, vec3f(0.93, 0.22, 0.20), smoothstep(1.78, 1.85, h));
+}
+
 @fragment
 fn fs_water(o: Out) -> @location(0) vec4f {
   // derivatives must come before any discard (uniform control flow)
@@ -279,11 +289,10 @@ fn fs_water(o: Out) -> @location(0) vec4f {
   c = mix(c, glow, smoothstep(0.15, 0.9, surge) * (0.35 + 0.65 * rise));
   // the sea pulled away (blowout): a cold violet tint
   c = mix(c, vec3f(0.10, 0.06, 0.22), smoothstep(0.1, 1.5, -surge) * 0.8);
-  // ground that is normally dry, now under water: a calm cyan that brightens with depth
+  // ground that is normally dry, now under water, by the depth of water on it
   if (o.ground > 0.05) {
-    let flood = clamp(h / 2.0, 0.0, 1.0);
-    c = mix(vec3f(0.06, 0.32, 0.40), vec3f(0.45, 0.86, 0.92), flood * flood);
-    alpha = clamp(0.45 + 0.6 * h, 0.45, 0.92);
+    c = flood_colour(h);
+    alpha = clamp(0.6 + 1.5 * h, 0.6, 0.95);
   }
   // mode 2: this run's highest water against the other's, red where higher, blue where lower
   if (V.dims.w == 2u) {

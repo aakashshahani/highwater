@@ -30,7 +30,7 @@ await page.setViewport({ width: 800, height: 500 });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-await page.goto(`http://localhost:${port}/?storm=${storm}&view=gulf&speed=21600`);
+await page.goto(`http://localhost:${port}/?storm=${storm}&from=0&view=gulf&speed=21600`);
 await page.waitForFunction(() => window.__hw?.run, { timeout: 300_000, polling: 250 });
 const t = hour * 3600;
 await page.evaluate((x) => window.__hw.stopAt(x), t);

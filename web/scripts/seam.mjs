@@ -20,7 +20,7 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.setViewport({ width: 800, height: 500 });
 page.on('pageerror', (e) => console.error('[page error]', e.message));
-await page.goto(`http://localhost:${port}/?storm=${storm}&view=bay&speed=21600`);
+await page.goto(`http://localhost:${port}/?storm=${storm}&from=0&view=bay&speed=21600`);
 const out = [];
 for (const h of hours) {
   await page.waitForFunction((x) => (window.simHours ?? 0) >= x, { timeout: 900_000, polling: 250 }, h);

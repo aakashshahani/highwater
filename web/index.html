@@ -37,6 +37,15 @@
     .controls { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); z-index: 2; }
     .controls .storms, .controls .transport, .controls .speeds { display: flex; gap: 4px; align-items: center; }
     .controls .transport { border-left: 1px solid var(--line); padding-left: 8px; }
+    .controls button.restart { border: 1px solid var(--line); }
+    .legend { position: absolute; left: 24px; bottom: 112px; max-width: 250px; padding: 10px 12px; border-radius: 10px; background: var(--panel);
+      border: 1px solid var(--line); font-size: 11px; color: var(--dim); pointer-events: none; z-index: 2; }
+    .legend .lt { color: var(--ink); font-weight: 500; margin-bottom: 6px; }
+    .legend .sw { display: flex; gap: 10px; flex-wrap: wrap; }
+    .legend .sw span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .legend .sw i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .legend .lt2 { margin-top: 6px; line-height: 1.4; }
+    body.story-mode .legend, body.whatif-mode .legend { display: none; }
     button { font: inherit; font-size: 12.5px; color: var(--dim); background: transparent; border: 0; border-radius: 999px; padding: 7px 12px; cursor: pointer; }
     button:hover { color: var(--ink); }
     button.on { color: var(--bg); background: var(--ink); }
@@ -47,7 +56,9 @@
       .brand .links { position: fixed; top: 96px; left: 16px; right: 16px; }
       .clock { top: 14px; right: 16px; min-width: 0; } .clock .when { font-size: 13px; }
       .controls { left: 16px; right: 16px; transform: none; bottom: 96px; flex-wrap: wrap; justify-content: center; border-radius: 18px; }
-      .controls .transport { border-left: 0; padding-left: 0; }
+      .controls .transport { border-left: 0; padding-left: 0; flex-wrap: wrap; justify-content: center; }
+      .legend { left: 16px; right: 16px; max-width: none; bottom: auto; top: 158px; padding: 8px 10px; }
+      .legend .lt2 { display: none; }
     }
     /* story mode: the page scrolls over the map; the map follows the scroll */
     #story { display: none; }
