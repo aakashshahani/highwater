@@ -22,7 +22,7 @@ struct StormParams {
   profile_lr0: f32, profile_dlr: f32, ramp: f32, drag_law: u32,  // ramp: fade-in seconds; drag_law 1 = Zijlema 2012
 };
 
-struct Control { t: f32, t_comp: f32, dt: f32, t_stage: f32, speed_bits: u32, steps: u32, _a: u32, _b: u32 };
+struct Control { t: f32, t_comp: f32, dt: f32, t_stage: f32, speed_bits: u32, steps: u32, _a: u32, _b: u32, held: u32, _c1: u32, _c2: u32, _c3: u32 };
 
 // Storm at the current stage time, written by storm_state for storm_fields.
 struct State {
@@ -46,6 +46,9 @@ fn tr(k: u32, f: u32) -> f32 { return TRACK[k * STRIDE + f]; }
 
 @compute @workgroup_size(1)
 fn storm_state() {
+  // a held step (swe.wgsl clock) needs no forcing: F stays, and the next real stage's tick check
+  // still compares against the last tick computed
+  if (ctl.held == 1u) { ST.changed = 0u; return; }
   // forcing is refreshed on a fixed clock (every `quant` s of absolute time), like the reference
   // GPU compilers divide by multiplying with the reciprocal, so 108000 / 300 can land just
   // under 360; the small nudge keeps exact boundaries on the right side, as in float64

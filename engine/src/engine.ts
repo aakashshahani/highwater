@@ -23,6 +23,7 @@ export interface GridSpec {
   wetDepth?: number;             // depth that counts as "flooded" for arrival time
   nested?: boolean;              // edges set by a parent grid: two ghost layers of eta, u, v
   fused?: boolean;               // one tiled kernel per RK stage (default); false = the original four kernels
+  skip?: boolean;                // fused only: held steps and dry tiles at rest skip their work, same results (default true)
 }
 
 export interface StaticForcing {
@@ -31,7 +32,7 @@ export interface StaticForcing {
   tauY?: Float32Array;
 }
 
-const PARAMS_BYTES = 80;
+const PARAMS_BYTES = 96;
 const ENTRY_POINTS = ['flux_x', 'flux_y', 'update1', 'update2', 'stage1', 'stage2', 'speed', 'clock', 'stage_time', 'advance', 'stats'];
 
 // Pipelines depend only on the shader, not on grid size: compile once per device.
@@ -55,7 +56,7 @@ function pipelinesFor(device: GPUDevice): Promise<Record<string, GPUComputePipel
   }
   return p;
 }
-const CONTROL_BYTES = 32;
+const CONTROL_BYTES = 48;
 
 export class Simulation {
   readonly nx: number;
@@ -75,6 +76,7 @@ export class Simulation {
   private STATS: GPUBuffer;
   /** time limit set on the GPU (see swe.wgsl LIM); +3e38 unless a nest sets it */
   readonly LIM: GPUBuffer;
+  private ACT: GPUBuffer;   // per tile, where its water is (swe.wgsl idle)
   private pipes: Record<string, GPUComputePipeline> = {};
   private groups: Record<string, GPUBindGroup> = {};
   private flags = { friction: 0, wind: 0, pressure: 0, coriolis: 0 };
@@ -90,7 +92,7 @@ export class Simulation {
     this.spec = {
       nx: spec.nx, ny: spec.ny, dx: spec.dx, dy: spec.dy, order: spec.order ?? 2,
       cfl: spec.cfl ?? 0.45, dtMax: spec.dtMax ?? Infinity, wetDepth: spec.wetDepth ?? 0.05,
-      nested: spec.nested ?? false, fused: spec.fused ?? true, bc,
+      nested: spec.nested ?? false, fused: spec.fused ?? true, skip: spec.skip ?? true, bc,
     };
     const n = spec.nx * spec.ny;
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
@@ -108,6 +110,8 @@ export class Simulation {
     this.STATS = buf(n * 16);
     this.LIM = buf(16);
     device.queue.writeBuffer(this.LIM, 0, new Float32Array([3.0e38, 0, 0, 0]));
+    this.ACT = buf(Math.ceil(spec.nx / 16) * Math.ceil(spec.ny / 16) * 4);
+    this.resetActivity();
 
     const s = new Float32Array(n * 4);
     const field = (v: Float32Array | number | undefined, k: number) => (typeof v === 'number' ? v : v ? v[k] : 0);
@@ -135,13 +139,14 @@ export class Simulation {
     const all: [number, GPUBuffer][] = [
       [1, this.ctl], [2, this.U0], [3, this.U1], [4, this.S], [5, this.F],
       [6, this.FX], [7, this.FY], [8, this.BND], [9, this.STATS], [10, this.LIM],
+      [13, this.ACT],
     ];
     // which bindings each entry point uses (auto layouts only include those)
     const uses: Record<string, number[]> = {
       flux_x: [2, 3, 4, 8], flux_y: [2, 3, 4, 8],
       update1: [1, 2, 3, 4, 5, 6, 7, 8], update2: [1, 2, 3, 4, 5, 6, 7, 8],
-      stage1: [1, 2, 3, 4, 5, 8], stage2: [1, 2, 3, 4, 5, 8],
-      speed: [1, 2, 4], clock: [1, 10], stage_time: [1], advance: [1], stats: [1, 2, 4, 9],
+      stage1: [1, 2, 3, 4, 5, 8, 13], stage2: [1, 2, 3, 4, 5, 8, 13],
+      speed: [1, 2, 4], clock: [1, 10], stage_time: [1], advance: [1], stats: [1, 2, 4, 9, 13],
     };
     for (const [name, pipe] of Object.entries(this.pipes)) {
       for (const stage of [0, 1]) {
@@ -202,7 +207,14 @@ export class Simulation {
     new Uint32Array(c).set([0, 0, 0, 0xffffffff], 4);  // speed, steps, bad count, first bad cell (+1); min starts high
     this.device.queue.writeBuffer(this.ctl, 0, c);
     this.resetStats();
+    this.resetActivity();
   }
+
+  /** Every tile counts as wet until a step's statistics pass measures it. */
+  private resetActivity() {
+    this.device.queue.writeBuffer(this.ACT, 0, new Uint32Array(Math.ceil(this.nx / 16) * Math.ceil(this.ny / 16)).fill(511));
+  }
+
 
   /** Per-cell statistics from an earlier run (resuming from a checkpoint): max eta, time of
    * max, first wet time, max speed, four values per cell. Call after setState. */
@@ -230,6 +242,7 @@ export class Simulation {
       u[8] = EDGE_CODE[sp.bc.west]; u[9] = EDGE_CODE[sp.bc.east]; u[10] = EDGE_CODE[sp.bc.south]; u[11] = EDGE_CODE[sp.bc.north];
       f[12] = this.tEnd; u[13] = this.flags.wind; u[14] = this.flags.pressure; u[15] = this.flags.coriolis;
       u[16] = stage; f[17] = sp.wetDepth; u[18] = sp.nested ? 1 : 0;
+      u[20] = sp.fused && sp.skip ? 1 : 0;
       this.device.queue.writeBuffer(stage ? this.paramsStage : this.params, 0, b);
     }
   }
@@ -239,6 +252,7 @@ export class Simulation {
     pass.setBindGroup(0, this.groups[`${name}:${stage}`]);
     pass.dispatchWorkgroups(x, y);
   }
+
 
   /** Record `count` full time steps into one command buffer. */
   encodeSteps(encoder: GPUCommandEncoder, count: number) {
@@ -352,6 +366,13 @@ export class Simulation {
     return new Float32Array(await this.read(this.STATS, this.nx * this.ny * 16));
   }
 
+  /** For tests: each tile's water bits (swe.wgsl ACT) and whether the last step was held and skipped. */
+  async readSkip() {
+    const tiles = Math.ceil(this.nx / 16) * Math.ceil(this.ny / 16);
+    const [act, c] = await Promise.all([this.read(this.ACT, tiles * 4), this.read(this.ctl, CONTROL_BYTES)]);
+    return { act: new Uint32Array(act), held: new Uint32Array(c)[8] === 1, tilesX: Math.ceil(this.nx / 16), tilesY: Math.ceil(this.ny / 16) };
+  }
+
   // staging buffers are reused: a free list per read size, so reads in flight at the same
   // time (an inspection read during the app's own) each get their own buffer. Sharing one
   // made the second read fail ("outstanding map pending") and its copy be dropped.
@@ -394,6 +415,6 @@ export class Simulation {
   destroy() {
     this.destroyed = true;
     for (const list of this.staging.values()) for (const b of list) b.destroy();
-    for (const b of [this.params, this.paramsStage, this.ctl, this.U0, this.U1, this.S, this.F, this.FX, this.FY, this.BND, this.STATS, this.LIM]) b.destroy();
+    for (const b of [this.params, this.paramsStage, this.ctl, this.U0, this.U1, this.S, this.F, this.FX, this.FY, this.BND, this.STATS, this.LIM, this.ACT]) b.destroy();
   }
 }

@@ -24,6 +24,7 @@ struct Params {
   bc_west: u32, bc_east: u32, bc_south: u32, bc_north: u32,
   t_end: f32, wind: u32, pressure: u32, coriolis: u32,
   stage: u32, wet_depth: f32, nested: u32, _pad2: u32,  // nested 1: "eta" edges get two ghost layers of eta, u, v
+  skip: u32, _pad3: u32, _pad4: u32, _pad5: u32,        // skip 1: held steps and idle dry tiles cost nothing (see clock, idle)
 };
 
 // Simulation clock. Times are seconds since the run's start; t is carried as a
@@ -33,6 +34,8 @@ struct Control {
   speed_bits: atomic<u32>, steps: u32,
   bad: atomic<u32>,      // cells found non-finite, below the bed, or racing (see `stats`)
   first_bad: atomic<u32>, // lowest such cell index + 1 (0xffffffff = none; the host resets it)
+  held: u32,             // 1: this step is held and skipped (see clock); other modules read it too
+  _c1: u32, _c2: u32, _c3: u32,
 };
 
 const RUNAWAY: f32 = 20.0;  // m/s; real surge currents are a few m/s
@@ -57,6 +60,8 @@ fn finite(x: f32) -> bool { return (bitcast<u32>(x) & 0x7f800000u) != 0x7f800000
 // a time this grid may not step past, set on the GPU by a nest (+3e38 when free): a child
 // stops at its parent's latest sample, a parent at most a set lead beyond it
 @group(0) @binding(10) var<storage, read> LIM: array<f32>;
+// per 16x16 tile, where in it the water is (see stats and idle); all bits set until measured
+@group(0) @binding(13) var<storage, read_write> ACT: array<u32>;
 
 // ------------------------------------------------------------------ cells and ghosts
 
@@ -476,9 +481,93 @@ fn rhs_tile(st: bool, ti: i32, tj: i32, i: u32, j: u32) -> vec3f {
   return sources(st, c, i, j, vec3f(d_eta, d_hu, d_hv));
 }
 
+// ------------------------------------------------------------------ idle tiles
+//
+// A cell holding dry ground at rest (its stored surface exactly its bed, no momentum) whose
+// neighbours within two cells along its row and column do too has every flux and source a
+// signed zero, so both RK stages give it back exactly as it was. A tile whose own cells, and
+// every cell within four of it (as far as the two stages reach), are like that can skip the
+// step: stage 1 copies it into the stage state, stage 2 leaves it. No ghost cell may be within
+// reach (the edge carries outside water). Which tiles hold water where is measured by `stats`
+// from the state the step starts from. engine/test checks runs with and without the skip agree
+// in every cell.
+
+const A_ANY: u32 = 1u;   // anywhere in the tile
+const A_W: u32 = 2u;     // in its four westmost columns
+const A_E: u32 = 4u;
+const A_S: u32 = 8u;     // in its four southmost rows
+const A_N: u32 = 16u;
+const A_SW: u32 = 32u;   // in its 4 x 4 south-west corner
+const A_SE: u32 = 64u;
+const A_NW: u32 = 128u;
+const A_NE: u32 = 256u;
+
+fn tiles_x() -> u32 { return (P.nx + 15u) / 16u; }
+fn tiles_y() -> u32 { return (P.ny + 15u) / 16u; }
+
+// dry ground at rest, exactly as a step leaves it. A bed of -0 or a subnormal one is left out:
+// there "z + 0" and "0.5 * (z + z)" need not give z's bits back
+fn quiet(k: u32) -> bool {
+  let q = U0[k];
+  let z = S[k].x;
+  return bitcast<u32>(q.x) == bitcast<u32>(z) && all(bitcast<vec3u>(q.yzw) == vec3u(0u))
+    && (abs(z) >= 1.0e-30 || bitcast<u32>(z) == 0u);
+}
+
+// which parts of its tile a wet cell marks, from its place in the tile
+fn act_bits(lx: u32, ly: u32) -> u32 {
+  let w = lx < 4u;
+  let e = lx >= 12u;
+  let s = ly < 4u;
+  let n = ly >= 12u;
+  return A_ANY | select(0u, A_W, w) | select(0u, A_E, e) | select(0u, A_S, s) | select(0u, A_N, n)
+    | select(0u, A_SW, w && s) | select(0u, A_SE, e && s) | select(0u, A_NW, w && n) | select(0u, A_NE, e && n);
+}
+
+fn act(tx: u32, ty: u32) -> u32 { return ACT[ty * tiles_x() + tx]; }
+
+fn idle(wg: vec3u) -> bool {
+  let x0 = wg.x * 16u;
+  let y0 = wg.y * 16u;
+  // the four cells beyond the tile on every side lie inside the grid (no ghosts in reach)
+  if (P.skip == 0u || x0 < 4u || y0 < 4u || x0 + 20u > P.nx || y0 + 20u > P.ny) { return false; }
+  let tx = wg.x;
+  let ty = wg.y;
+  return (act(tx, ty) & A_ANY) == 0u
+    && (act(tx - 1u, ty) & A_E) == 0u && (act(tx + 1u, ty) & A_W) == 0u
+    && (act(tx, ty - 1u) & A_N) == 0u && (act(tx, ty + 1u) & A_S) == 0u
+    && (act(tx - 1u, ty - 1u) & A_NE) == 0u && (act(tx + 1u, ty - 1u) & A_NW) == 0u
+    && (act(tx - 1u, ty + 1u) & A_SE) == 0u && (act(tx + 1u, ty + 1u) & A_SW) == 0u;
+}
+
+// what the full update would flag at an idle cell: its momentum sources are zero times the
+// forcing, which is not a number when the forcing is not finite
+fn check_forcing(i: u32, j: u32, k: u32) {
+  let ii = i32(i);
+  let jj = i32(j);
+  let wind_bad = P.wind == 1u && !(finite(F[k].y) && finite(F[k].z));
+  let pressure_bad = P.pressure == 1u && !(finite(pressure_at(ii + 1, jj)) && finite(pressure_at(ii - 1, jj))
+    && finite(pressure_at(ii, jj + 1)) && finite(pressure_at(ii, jj - 1)));
+  if (wind_bad || pressure_bad) { flag_bad(k); }
+}
+
+var<workgroup> wg_idle: u32;
+
 @compute @workgroup_size(16, 16)
 fn stage1(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u,
           @builtin(local_invocation_index) li: u32) {
+  // 2: the step is held (nothing to do), 1: the tile is idle
+  if (li == 0u) { wg_idle = select(select(0u, 1u, idle(wg)), 2u, ctl.held == 1u); }
+  let skip = workgroupUniformLoad(&wg_idle);
+  if (skip == 2u) { return; }
+  if (skip == 1u) {
+    let i = wg.x * 16u + lid.x;
+    let j = wg.y * 16u + lid.y;
+    let k = idx(i, j);   // an idle tile lies wholly inside the grid
+    U1[k] = U0[k];
+    check_forcing(i, j, k);
+    return;
+  }
   load_tile(false, wg, li);
   workgroupBarrier();
   let i = wg.x * 16u + lid.x;
@@ -491,6 +580,16 @@ fn stage1(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: v
 @compute @workgroup_size(16, 16)
 fn stage2(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u,
           @builtin(local_invocation_index) li: u32) {
+  // the same tiles as stage 1 (ACT is not written in between)
+  if (li == 0u) { wg_idle = select(select(0u, 1u, idle(wg)), 2u, ctl.held == 1u); }
+  let skip = workgroupUniformLoad(&wg_idle);
+  if (skip == 2u) { return; }
+  if (skip == 1u) {
+    let i = wg.x * 16u + lid.x;
+    let j = wg.y * 16u + lid.y;
+    check_forcing(i, j, idx(i, j));
+    return;
+  }
   load_tile(true, wg, li);
   workgroupBarrier();
   let i = wg.x * 16u + lid.x;
@@ -532,12 +631,19 @@ fn speed(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_in
 @compute @workgroup_size(1)
 fn clock() {
   let s = bitcast<f32>(atomicLoad(&ctl.speed_bits));
-  atomicStore(&ctl.speed_bits, 0u);
   var dt = P.dt_max;
   if (s > 0.0) { dt = min(dt, P.cfl / s); }
   dt = min(dt, min(P.t_end, LIM[0]) - ctl.t);
   ctl.dt = max(dt, 0.0);
   ctl.t_stage = ctl.t;
+  // A held step (dt = 0, waiting at a limit) gives every cell back the same values once the
+  // state has had one real step with friction on (that step clamps it, and friction clears a
+  // dry cell's momentum; a momentum of -0 may come back +0, the same number). Its forcing,
+  // stage and statistics passes then return at once, and the wave speed is kept for the next
+  // step, which those passes would have measured again from the same state.
+  let held = P.skip == 1u && ctl.dt == 0.0 && ctl.steps > 0u && P.friction == 1u;
+  if (!held) { atomicStore(&ctl.speed_bits, 0u); }
+  ctl.held = select(0u, 1u, held);
 }
 
 @compute @workgroup_size(1)
@@ -556,14 +662,23 @@ fn advance() {
 }
 
 var<workgroup> st_max: array<f32, 256>;
+var<workgroup> st_act: atomic<u32>;   // zero at the start of each workgroup
+var<workgroup> st_held: u32;
 
 // Per-cell statistics, health checks, and the fastest wave speed for the next step's
 // time step (the state here is the next step's starting state).
 @compute @workgroup_size(16, 16)
-fn stats(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) li: u32) {
+fn stats(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) li: u32,
+         @builtin(local_invocation_id) lid: vec3u, @builtin(workgroup_id) wg: vec3u) {
+  // a held step changed nothing: the statistics, the tiles' water and the wave speed stand
+  if (li == 0u) { st_held = ctl.held; }
+  if (workgroupUniformLoad(&st_held) == 1u) { return; }
   let inside = id.x < P.nx && id.y < P.ny;
   var wave = 0.0;
-  if (inside) { wave = stats_cell(id); }
+  if (inside) {
+    wave = stats_cell(id);
+    if (!quiet(idx(id.x, id.y))) { atomicOr(&st_act, act_bits(lid.x, lid.y)); }
+  }
   st_max[li] = wave;
   workgroupBarrier();
   var stride = 128u;
@@ -573,7 +688,11 @@ fn stats(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_ind
     workgroupBarrier();
     stride = stride / 2u;
   }
-  if (li == 0u) { atomicMax(&ctl.speed_bits, bitcast<u32>(st_max[0])); }
+  if (li == 0u) {
+    atomicMax(&ctl.speed_bits, bitcast<u32>(st_max[0]));
+    // the 16x16 groups here are the stage kernels' tiles
+    if (wg.x < tiles_x() && wg.y < tiles_y()) { ACT[wg.y * tiles_x() + wg.x] = atomicLoad(&st_act); }
+  }
 }
 
 fn stats_cell(id: vec3u) -> f32 {

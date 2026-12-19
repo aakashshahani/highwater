@@ -17,7 +17,7 @@ struct GP {
   p_ambient: f32, ramp: f32, _c: f32, _d: f32,
 };
 
-struct Control { t: f32, t_comp: f32, dt: f32, t_stage: f32, speed_bits: u32, steps: u32, _a: u32, _b: u32 };
+struct Control { t: f32, t_comp: f32, dt: f32, t_stage: f32, speed_bits: u32, steps: u32, _a: u32, _b: u32, held: u32, _c1: u32, _c2: u32, _c3: u32 };
 
 @group(0) @binding(0) var<uniform> GPm: GP;
 @group(0) @binding(1) var<storage, read> ctl: Control;
@@ -40,7 +40,7 @@ fn drag(w: f32) -> f32 {
 @compute @workgroup_size(256)
 fn grid_fields(@builtin(global_invocation_id) gid: vec3u) {
   let c = gid.x;
-  if (c >= GPm.nx * GPm.ny) { return; }
+  if (c >= GPm.nx * GPm.ny || ctl.held == 1u) { return; }   // a held step needs no forcing (swe.wgsl clock)
   let ci = c % GPm.nx;
   let cj = c / GPm.nx;
   let x = GPm.cell_x0 + (f32(ci) + 0.5) * GPm.cell_dx;

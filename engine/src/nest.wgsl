@@ -28,10 +28,11 @@ struct NestParams {
 
 struct Slots { t0: f32, t1: f32, newest: u32, take: u32 };
 
-struct Control { t: f32, t_comp: f32, dt: f32, t_stage: f32, speed_bits: u32, steps: u32, bad: u32, first_bad: u32 };
+struct Control { t: f32, t_comp: f32, dt: f32, t_stage: f32, speed_bits: u32, steps: u32, bad: u32, first_bad: u32, held: u32, _c1: u32, _c2: u32, _c3: u32 };
 struct ControlRW {
   t: f32, t_comp: f32, dt: f32, t_stage: f32,
   speed_bits: atomic<u32>, steps: u32, bad: atomic<u32>, first_bad: atomic<u32>,
+  held: u32, _c1: u32, _c2: u32, _c3: u32,
 };
 
 @group(0) @binding(0) var<uniform> NP: NestParams;
