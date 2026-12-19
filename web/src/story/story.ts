@@ -205,6 +205,11 @@ export class Story {
     this.noteText = text;
   }
 
+  /** Whether this message is the one showing (so a timer clears only its own). */
+  noted(text: string) {
+    return this.noteText === text;
+  }
+
   /** The storms the reader is in or about to reach (to load ahead). */
   upcoming(): string[] {
     const { k } = this.where();

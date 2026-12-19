@@ -78,7 +78,8 @@
     .card table.gauges thead td:not(:first-child) { text-align: right; }
     .card a.button { display: inline-block; margin-top: 4px; padding: 9px 16px; border-radius: 999px; background: var(--ink); color: var(--bg); text-decoration: none; font-weight: 500; font-size: 14px; }
     .computing { position: fixed; top: 92px; right: 24px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--accent);
-      opacity: 0; transition: opacity 0.4s; pointer-events: none; }
+      opacity: 0; transition: opacity 0.4s; pointer-events: none; z-index: 4; padding: 4px 10px; border-radius: 6px;
+      background: color-mix(in srgb, var(--bg) 92%, transparent); }
     .computing.on { opacity: 1; }
     .lab { display: none; position: fixed; left: 24px; bottom: 112px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--dim); pointer-events: none; z-index: 3; }
     @media (max-width: 640px) { .lab { left: 16px; right: 16px; top: 124px; bottom: auto; } }
@@ -91,7 +92,7 @@
       body.story-mode .note .lights { display: none; }
       body.whatif-mode #story { left: 12px; right: 12px; top: auto; bottom: 124px; width: auto; max-height: 44vh; overflow-y: auto; }
       .card h2 { font-size: 24px; }
-      .computing { top: 64px; right: 16px; }
+      .computing { top: 104px; left: 16px; right: 16px; text-align: center; }
     }
   </style>
 </head>

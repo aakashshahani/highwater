@@ -362,7 +362,9 @@ async function main() {
     const jumpTo = async (hour: number) => {
       jumping = true;
       const sid = id;
-      story!.note(`skipping ahead to ${clockText(run.epoch0 + hour * 3600)}, the model's saved state there`);
+      const when = clockText(run.epoch0 + hour * 3600);
+      story!.note(`skipping ahead to ${when} (the model's saved state)`);
+      let done = false;
       try {
         const st = storm;
         const cp = await loadSaved(sid, hour);
@@ -372,11 +374,16 @@ async function main() {
         run = next; target = cp.t; simT = cp.t;
         live.set(sid, { run: next, storm: st, target, simT });
         attach();
+        done = true;
         await device.queue.onSubmittedWorkDone();
         old.destroy();
       } finally {
         jumping = false;
-        story?.note(null);
+        // a jump that came from a prefetched state can finish between two refreshes of the
+        // line: say it happened for a few seconds, so it is never silent
+        const text = done ? `skipped ahead to ${when} (the model's saved state)` : null;
+        story?.note(text);
+        if (text) setTimeout(() => story?.noted(text) && story.note(null), 4000);
       }
     };
     const nowFor = (sid: string) => {
