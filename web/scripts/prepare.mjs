@@ -10,7 +10,9 @@ const copy = (from, to, keep) => {
   mkdirSync(join(dst, to), { recursive: true });
   for (const f of readdirSync(join(src, from)).filter(keep)) copyFileSync(join(src, from, f), join(dst, to, f));
 };
-copy('web', 'grids', (f) => /^(shelf|bay)\.(bin|json)$/.test(f));
+copy('web', 'grids', (f) => /^(shelf|bay|street_[a-z-]+)\.(bin|json)$/.test(f));
+// street grids' buildings and roads (OpenStreetMap), for drawing
+if (existsSync(join(src, 'street'))) copy('street', 'street', (f) => f.endsWith('_buildings.json'));
 copy('storms', 'storms', (f) => f.endsWith('.json'));
 // the app only places and names the gauges; their measured series (2 MB a storm) stay behind
 mkdirSync(join(dst, 'gauges'), { recursive: true });
