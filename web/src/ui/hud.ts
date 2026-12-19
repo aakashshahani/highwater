@@ -27,7 +27,7 @@ export class Hud {
       </nav>
       <div class="legend" data-el="legend"><div class="lt">Water on normally dry ground</div>
         <div class="sw"><span><i style="background:#4f9efa"></i>&lt;1 ft</span><span><i style="background:#fadb4c"></i>1–3 ft</span><span><i style="background:#ff8c29"></i>3–6 ft</span><span><i style="background:#ed3833"></i>&gt;6 ft</span></div>
-        <div class="lt2">The bay brightens as the sea stands higher. Gauge labels: the model's water level above normal.</div></div>
+        <div class="lt2">The bay brightens as the sea stands higher, and turns violet when the wind pushes it out. Gauge labels: the model's water level above normal.</div></div>
       <footer class="note">Not a forecast. For hurricane decisions, follow the National Hurricane Center and your county's evacuation orders.<br>
         <span class="lights">City lights: NASA Black Marble 2016. They go dark where the model puts water on the ground, a picture of the flood, not of power outages.</span></footer>`;
     root.querySelectorAll<HTMLElement>('[data-el]').forEach((e) => { this.els[e.dataset.el!] = e; });

@@ -1,0 +1,13 @@
+{
+ "storm": "idalia-2023",
+ "from": 38,
+ "minutes": 0.7,
+ "bayT": 194400,
+ "shelfT": 194400,
+ "bad": 0,
+ "compared": 294336,
+ "worstDiffM": 0,
+ "worstCell": -1,
+ "cellsOver1mm": 0,
+ "pageErrors": []
+}
