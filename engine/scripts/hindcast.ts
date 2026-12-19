@@ -37,6 +37,11 @@ const SKIP = process.env.SKIP !== '0';
 // LIVE=seed: step in random frames as the web app does (a check that how steps fall into
 // frames changes nothing; only the highest water is then comparable, no gauge series)
 const LIVE = process.env.LIVE ? { seed: Number(process.env.LIVE), maxParent: 30, maxChild: 45 } : undefined;
+// STREET=<place> STREET_FROM=<hour>: a street grid (data/street.py) nested in the bay grid from
+// that hour of the storm window, started from the bay's state then; written to
+// validate/out/street_<storm>_<place>.json (the bay run itself is unchanged by it: one-way nesting)
+const STREET = process.env.STREET;
+const STREET_FROM = Number(process.env.STREET_FROM ?? 44);
 const RAMP_S = 12 * 3600; // the storm fades in over 12 h so the sea doesn't ring at the start
 
 const epoch = (s: string) => Date.parse(s.endsWith('Z') ? s : `${s}Z`) / 1000;
@@ -123,6 +128,43 @@ const gridInput = (g: Grid, level: number) => ({
   z: b64(g.z), lat: b64(g.lat), lon: b64(g.lon), manning: MANNING, probes: probesOn(level), cfl: CFL,
 });
 
+// the street grid's probes: its deepest open-water cell (beside the bay cell over it, to check
+// the two grids agree on the sea's level) and three bare ground points (no building) nearest
+// its centre at 0.8, 1.2 and 1.6 m
+let streetGrid: Grid | undefined, streetProbes: { name: string; cell: number; ground: number }[] = [];
+let streetInput: Record<string, unknown> | undefined;
+let streetResult: Record<string, unknown> | undefined;
+if (STREET) {
+  if (grids.length !== 2 || grids[1].meta.name !== 'bay') throw new Error('STREET needs the bay grid as the child');
+  const sg = loadGrid(`street_${STREET}`);
+  streetGrid = sg;
+  const all = new Float32Array(readFileSync(join(ROOT, 'data/out/web', `street_${STREET}.bin`)).buffer.slice(0));
+  const ground = all.subarray(3 * sg.n, 4 * sg.n);
+  const { nx, ny } = sg.meta;
+  let deep = 0;
+  for (let k = 0; k < sg.n; k++) if (sg.z[k] < sg.z[deep]) deep = k;
+  streetProbes.push({ name: 'open water', cell: deep, ground: ground[deep] });
+  for (const h of [0.8, 1.2, 1.6]) {
+    let best = -1, bd = Infinity;
+    for (let k = 0; k < sg.n; k++) {
+      if (sg.z[k] !== ground[k] || Math.abs(ground[k] - h) > 0.03) continue;   // bare ground at that height
+      const i = k % nx, j = (k - i) / nx;
+      const d = (i - nx / 2) ** 2 + (j - ny / 2) ** 2;
+      if (d < bd) { bd = d; best = k; }
+    }
+    if (best >= 0) streetProbes.push({ name: `ground ${h} m`, cell: best, ground: ground[best] });
+  }
+  const bay = grids[1].meta;
+  const bayCell = (k: number) => {
+    const x = sg.meta.x0 + ((k % nx) + 0.5) * sg.meta.dx, y = sg.meta.y0 + (Math.floor(k / nx) + 0.5) * sg.meta.dx;
+    return Math.floor((y - bay.y0) / bay.dx) * bay.nx + Math.floor((x - bay.x0) / bay.dx);
+  };
+  streetInput = {
+    nx, ny, dx: sg.meta.dx, x0: sg.meta.x0, y0: sg.meta.y0, z: b64(sg.z), lat: b64(sg.lat), lon: b64(sg.lon), manning: MANNING, cfl: CFL,
+    probes: streetProbes.map((p) => p.cell), bayProbes: streetProbes.map((p) => bayCell(p.cell)), from: STREET_FROM * 3600,
+  };
+}
+
 // The stamp: which code, settings and input files made this run. validate/summary.py
 // refuses runs without one, from uncommitted code, or from different code or settings.
 // The code's state is read before the run (a failed git call must not waste one) and again
@@ -157,13 +199,14 @@ if (grids.length === 1) {
 } else {
   const r = (await harness.page.evaluate((input) => window.runNested(input), {
     parent: gridInput(shelf, 0), child: gridInput(grids[1], 1), asset, epoch0: t0, tEnd: t1 - t0,
-    every: 600, chunk: CHUNK, ramp: RAMP_S, quant: QUANT, skip: SKIP, live: LIVE,
+    every: 600, chunk: CHUNK, ramp: RAMP_S, quant: QUANT, skip: SKIP, live: LIVE, street: streetInput,
     forcing: FORCING === 'hrrr' ? {
       metaUrl: `/@fs/${join(ROOT, 'data/out/forcing', `${storm}.json`).replace(/\\/g, '/')}`,
       binUrl: `/@fs/${join(ROOT, 'data/out/forcing', `${storm}.bin`).replace(/\\/g, '/')}`,
       dragLaw: asset.params.drag_law ?? 'garratt_cap', cdCap: asset.params.cd_cap,
     } : undefined,
-  } as never)) as { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; steps: number[]; ms: number };
+  } as never)) as { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; steps: number[]; ms: number; street?: Record<string, unknown> };
+  streetResult = r.street;
   // put each gauge's series back in gauge order
   const iters = [r.parent[Symbol.iterator](), r.child[Symbol.iterator]()];
   const series = where.map((w: { level: number }) => iters[w.level].next().value as number[]);
@@ -231,4 +274,12 @@ writeFileSync(join(ROOT, 'validate/out', `hindcast_gpu_${storm}_${gridName}${TAG
   storm, grid: gridName, stamp, steps: out.steps, gpu_seconds: out.ms / 1000, manning: MANNING, cd_cap: asset.params.cd_cap, gauges: rows,
   times: out.times, series: out.series, etaMax: out.etaMax,
 }));
+if (streetResult && streetGrid) {
+  writeFileSync(join(ROOT, 'validate/out', `street_${storm}_${STREET}${TAG}.json`), JSON.stringify({
+    storm, place: STREET, stamp: { ...stamp, settings: { ...stamp.settings, street_from_h: STREET_FROM } },
+    grid: { nx: streetGrid.meta.nx, ny: streetGrid.meta.ny, dx: streetGrid.meta.dx, x0: streetGrid.meta.x0, y0: streetGrid.meta.y0 },
+    probes: streetProbes, ...streetResult,
+  }));
+  console.log(`street ${STREET}: ${(streetResult as { steps: number }).steps} steps from hour ${STREET_FROM}`);
+}
 process.exit(0);

@@ -3,6 +3,7 @@ import { Simulation, type Edge } from '../src/engine';
 import { StormForcing, type StormAsset } from '../src/storm';
 import { Nest } from '../src/nest';
 import { GriddedForcing, type ForcingMeta } from '../src/gridded';
+import { startFromParent } from '../src/street';
 
 declare global {
   interface Window {
@@ -44,9 +45,12 @@ export interface NestedInput { parent: GridInput; child: GridInput; asset: Storm
   /** step as the web app does: frames of random step counts toward a moving target, the
    * parent at most `chunk` ahead (seeded, so a failing pattern can be replayed) */
   live?: { seed: number; maxParent: number; maxChild: number };
+  /** a street grid nested in the child, started from the child's state at `from` s (lockstep only) */
+  street?: GridInput & { from: number; bayProbes: number[] }
   /** analysed winds instead of the parametric storm: URLs of the forcing header and data */
   forcing?: { metaUrl: string; binUrl: string; dragLaw: string; cdCap: number } }
-export interface NestedOutput { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; childTMax: string; steps: [number, number]; ms: number }
+export interface NestedOutput { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; childTMax: string; steps: number[]; ms: number;
+  street?: { times: number[]; series: number[][]; bay: number[][]; etaMax: string; tMax: string; firstWet: string; eta0: string; steps: number; startT: number } }
 export interface NestTestInput {
   ratio: number; hump: number; tEnd: number; chunk: number; velocity?: boolean;
   /** step as a live view does instead of in lockstep chunks */
@@ -189,8 +193,34 @@ window.runNested = async (input) => {
   const parentSeries: number[][] = input.parent.probes.map(() => []);
   const childSeries: number[][] = input.child.probes.map(() => []);
   const t0 = performance.now();
-  let steps: [number, number] = [0, 0];
+  let steps: number[] = [0, 0];
   let nextOut = input.every;
+  // the street grid: made when the run reaches its start, from the child's state then
+  type StreetRun = { sim: Simulation; forcing: { destroy(): void }; nest: Nest; eta0: Float32Array; startT: number };
+  let street = null as StreetRun | null;   // (cast: assigned inside startStreet)
+  const streetTimes: number[] = [];
+  const streetSeries: number[][] = input.street?.probes.map(() => []) ?? [];
+  const streetBay: number[][] = input.street?.bayProbes.map(() => []) ?? [];   // the bay cells over them
+  const startStreet = async (t: number) => {
+    const g = input.street!;
+    const S = await make(g, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, true);
+    const bs = await C.sim.readState();
+    const eta0 = startFromParent({ ...geom(input.child), eta: bs.eta, z: C.z }, { ...geom(g), z: S.z });
+    S.sim.setState(eta0, undefined, undefined, t);
+    let forcing: { destroy(): void };
+    if (input.forcing) {
+      const meta = (await (await fetch(input.forcing.metaUrl)).json()) as ForcingMeta;
+      const data = new Float32Array(await (await fetch(input.forcing.binUrl)).arrayBuffer());
+      forcing = await GriddedForcing.attach(device, S.sim, meta, data, { epoch0: input.epoch0, ramp: input.ramp,
+        dragLaw: input.forcing.dragLaw as 'garratt_cap' | 'zijlema2012', cdCap: input.forcing.cdCap, cellX0: g.x0, cellY0: g.y0, cellDx: g.dx, openBoundary: false });
+    } else {
+      forcing = await StormForcing.attach(device, S.sim, input.asset, S.lat, S.lon, { epoch0: input.epoch0, ramp: input.ramp, quant: input.quant, openBoundary: false });
+    }
+    const n2 = await Nest.link(device, C.sim, geom(input.child), S.sim, geom(g));
+    n2.prime();
+    street = { sim: S.sim, forcing, nest: n2, eta0, startT: t };
+  };
+  if (input.live && input.street) throw new Error('a street grid runs in lockstep only');
   if (input.live) {
     let seed = input.live.seed >>> 0;
     const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
@@ -217,6 +247,16 @@ window.runNested = async (input) => {
     nest.sample();
     const b = await C.sim.runUntil(t, 'auto');
     steps = [a.steps, b.steps];
+    if (input.street && !street && t >= input.street.from - 1e-6) await startStreet(t);
+    else if (street) {
+      street.nest.sample();
+      const s = await street.sim.runUntil(t, 'auto');
+      steps = [a.steps, b.steps, s.steps];
+      const [ss, bb] = await Promise.all([street.sim.readCells(input.street!.probes), C.sim.readCells(input.street!.bayProbes)]);
+      streetTimes.push(t);
+      input.street!.probes.forEach((_, i) => streetSeries[i].push(ss[i]));
+      input.street!.bayProbes.forEach((_, i) => streetBay[i].push(bb[i]));
+    }
     if (t >= nextOut - 1e-6) {
       nextOut += input.every;
       const ps_ = await P.sim.readState();
@@ -231,9 +271,20 @@ window.runNested = async (input) => {
   const etaMax = new Float32Array(n);
   const tMax = new Float32Array(n);
   for (let k = 0; k < n; k++) { etaMax[k] = stats[4 * k]; tMax[k] = stats[4 * k + 1]; }
+  let streetOut: NestedOutput['street'];
+  if (street) {
+    const s = street;
+    const st = await s.sim.readStats();
+    const m = st.length / 4;
+    const em = new Float32Array(m), tm = new Float32Array(m), fw = new Float32Array(m);
+    for (let k = 0; k < m; k++) { em[k] = st[4 * k]; tm[k] = st[4 * k + 1]; fw[k] = st[4 * k + 2]; }
+    streetOut = { times: streetTimes, series: streetSeries, bay: streetBay, etaMax: b64(em), tMax: b64(tm), firstWet: b64(fw), eta0: b64(s.eta0),
+      steps: (await s.sim.readControl()).steps, startT: s.startT };
+    for (const x of [s.forcing, s.nest, s.sim]) x.destroy();
+  }
   const ms = performance.now() - t0;
   for (const x of [ps, cs, nest, P.sim, C.sim]) x.destroy();
-  return { times, parent: parentSeries, child: childSeries, childEtaMax: b64(etaMax), childTMax: b64(tMax), steps, ms };
+  return { times, parent: parentSeries, child: childSeries, childEtaMax: b64(etaMax), childTMax: b64(tMax), steps, ms, street: streetOut };
 };
 
 // Nesting on synthetic grids: a flat 10 m deep basin of 120 x 80 parent cells (100 m),
