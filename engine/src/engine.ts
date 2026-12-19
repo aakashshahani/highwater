@@ -109,7 +109,7 @@ export class Simulation {
     this.BND = buf(6 * (2 * spec.ny + 2 * spec.nx) * 4);  // up to eta, u, v x two ghost layers
     this.STATS = buf(n * 16);
     this.LIM = buf(16);
-    device.queue.writeBuffer(this.LIM, 0, new Float32Array([3.0e38, 0, 0, 0]));
+    device.queue.writeBuffer(this.LIM, 0, new Float32Array([3.0e38, 3.0e38, 0, 0]));   // [as a child, as a parent]
     this.ACT = buf(Math.ceil(spec.nx / 16) * Math.ceil(spec.ny / 16) * 4);
     this.resetActivity();
 

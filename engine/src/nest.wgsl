@@ -5,7 +5,8 @@
 //     water at each child edge point into the older slot, stamped with the parent's own
 //     clock (not a time the host asked for: in a live view the parent may not have got
 //     there yet). The child may then step up to that time and no further, and the parent
-//     at most max_lead beyond it. Both limits are set here, on the GPU (LIM in swe.wgsl).
+//     at most max_lead beyond it. Both limits are set here, on the GPU (LIM in swe.wgsl:
+//     the child's slot 0, the parent's slot 1, so a grid can be both, as the bay is).
 //     With max_lead set, a sample waits until the parent has gone the whole interval, so a
 //     live view samples at exactly the times a lockstep run does (and its last sample is at
 //     the end only if the run's length is a whole number of intervals).
@@ -107,7 +108,7 @@ fn nest_commit() {
   SL.newest = slot;
   SL.take = 0u;
   CLIM[0] = pctl.t;
-  PLIM[0] = pctl.t + NP.max_lead;
+  PLIM[1] = pctl.t + NP.max_lead;
 }
 
 @compute @workgroup_size(64)
