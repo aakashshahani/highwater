@@ -1,0 +1,16 @@
+{
+ "place": "shore-acres",
+ "storm": "helene-2024",
+ "minutes": 4.4,
+ "t": 237600,
+ "steps": [
+  262505,
+  262505
+ ],
+ "bad": 0,
+ "compared": 176400,
+ "worstDiffM": 0,
+ "worstCell": -1,
+ "cellsOver1mm": 0,
+ "pageErrors": []
+}
