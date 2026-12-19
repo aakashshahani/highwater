@@ -18,6 +18,8 @@ declare global {
     nestGuard: () => Promise<{ before: number; after: number; stopped: string }>;
     cellReads: () => Promise<{ same: boolean; rejected: string }>;
     nestDryEdge: () => Promise<{ v0: number; v1: number; maxSpeed: number }>;
+    skipScenario: (input: { skip: boolean; live: number }) => Promise<SkipOutput>;
+    shortLanding: () => Promise<{ single: { t: number; steps: number }; lock: ShortRun; live: ShortRun }>;
     griddedFields: (input: { meta: ForcingMeta; data: string; cell: { x0: number; y0: number; dx: number; nx: number; ny: number };
       epoch0: number; ramp: number; law: string; times: number[] }) => Promise<string[]>;
   }
@@ -37,6 +39,10 @@ export interface HindcastInput {
 export interface HindcastOutput { times: number[]; probes: number[][]; etaMax: string; tMax: string; steps: number; ms: number; volume: number[] }
 export interface GridInput { nx: number; ny: number; dx: number; x0: number; y0: number; z: string; lat: string; lon: string; manning: number; probes: number[]; cfl?: number }
 export interface NestedInput { parent: GridInput; child: GridInput; asset: StormAsset; epoch0: number; tEnd: number; every: number; chunk: number; ramp: number; quant?: number;
+  skip?: boolean;   // false: no skipping of held steps or idle tiles (Simulation spec.skip)
+  /** step as the web app does: frames of random step counts toward a moving target, the
+   * parent at most `chunk` ahead (seeded, so a failing pattern can be replayed) */
+  live?: { seed: number; maxParent: number; maxChild: number };
   /** analysed winds instead of the parametric storm: URLs of the forcing header and data */
   forcing?: { metaUrl: string; binUrl: string; dragLaw: string; cdCap: number } }
 export interface NestedOutput { times: number[]; parent: number[][]; child: number[][]; childEtaMax: string; childTMax: string; steps: [number, number]; ms: number }
@@ -49,6 +55,10 @@ export interface NestTestOutput {
   parentEta: string; childEta: string; childHu: string; pnx: number; cnx: number; cny: number; ci0: number; cj0: number;
   childT: number; parentT: number; bad: number; frames: number;
 }
+export interface SkipGrid { eta: string; hu: string; hv: string; stats: string; t: number; tComp: number; steps: number; bad: number;
+  idleEarly: number; idleLate: number; flooded: number; heldGates: number }
+export interface SkipOutput { parent: SkipGrid; child: SkipGrid; frames: number }
+export interface ShortRun { t: number; steps: number; eta: string; frames: number }
 export interface FixtureOutput { eta: string; hu: string; hv: string; t: number; steps: number; ms: number }
 
 const f32 = (s: string) => new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
@@ -152,7 +162,7 @@ window.runNested = async (input) => {
     const z = f32(g.z);
     const lat = f32(g.lat);
     const coriolis = lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180));
-    const sim = await Simulation.create(device, { nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z, manning: g.manning, coriolis, bc, nested, cfl: g.cfl });
+    const sim = await Simulation.create(device, { nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z, manning: g.manning, coriolis, bc, nested, cfl: g.cfl, skip: input.skip });
     sim.setState(z.map((zz) => Math.max(0, zz)));
     return { sim, z, lat, lon: f32(g.lon) };
   };
@@ -172,7 +182,7 @@ window.runNested = async (input) => {
       { epoch0: input.epoch0, ramp: input.ramp, quant: input.quant, openBoundary: false });
   }
   const geom = (g: GridInput) => ({ x0: g.x0, y0: g.y0, dx: g.dx, nx: g.nx, ny: g.ny });
-  const nest = await Nest.link(device, P.sim, geom(input.parent), C.sim, geom(input.child));
+  const nest = await Nest.link(device, P.sim, geom(input.parent), C.sim, geom(input.child), input.live ? { maxLead: input.chunk } : {});
   nest.prime();
   const times: number[] = [];
   const parentSeries: number[][] = input.parent.probes.map(() => []);
@@ -180,7 +190,28 @@ window.runNested = async (input) => {
   const t0 = performance.now();
   let steps: [number, number] = [0, 0];
   let nextOut = input.every;
-  for (let t = input.chunk; t <= input.tEnd + 1e-6; t += input.chunk) {
+  if (input.live) {
+    let seed = input.live.seed >>> 0;
+    const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+    let target = 0, frames = 0;
+    for (;;) {
+      target = Math.min(input.tEnd, target + rand() * 3 * input.chunk);
+      const tEnd = Math.min(input.tEnd, Math.ceil(target / input.chunk - 1e-9) * input.chunk);
+      const enc = device.createCommandEncoder();
+      P.sim.encodeUntil(enc, tEnd, 1 + Math.floor(rand() * input.live.maxParent));
+      nest.encodeSample(enc);
+      C.sim.encodeUntil(enc, tEnd, 1 + Math.floor(rand() * input.live.maxChild));
+      device.queue.submit([enc.finish()]);
+      if (++frames % 4 === 0) {
+        const [a, b] = await Promise.all([P.sim.readControl(), C.sim.readControl()]);
+        P.sim.check(a);
+        C.sim.check(b);
+        steps = [a.steps, b.steps];
+        if (b.t >= input.tEnd - 1e-3) break;
+      }
+    }
+  }
+  for (let t = input.chunk; !input.live && t <= input.tEnd + 1e-6; t += input.chunk) {
     const a = await P.sim.runUntil(t, 'auto');
     nest.sample();
     const b = await C.sim.runUntil(t, 'auto');
@@ -392,6 +423,159 @@ window.nestDryEdge = async () => {
   const v1 = await vol();
   for (const x of [nest, parent, child]) x.destroy();
   return { v0, v1, maxSpeed };
+};
+
+// A surge over a coast with ponds and dry land, on a parent grid and a nested child, forced by
+// steady wind and a pressure low, with friction and Coriolis: the same run with the engine's
+// skipping of held steps and idle dry tiles on or off. Lockstep chunks, or live frames as the
+// web app steps (many held steps; live > 0 seeds random step counts per frame). Also counts the tiles idle early and late, and those idle
+// early that the flood reached, so a comparison cannot pass by skipping nothing.
+window.skipScenario = async (input) => {
+  const bed = (x: number, y: number) => -8 + 0.11 * x + 1.6 * Math.sin(y / 7) * Math.cos(x / 9);   // parent cell units
+  const pnx = 160, pny = 120, pdx = 200;
+  const ci0 = 70, cj0 = 30, cw = 60, ch = 60, r = 3;
+  const cnx = cw * r, cny = ch * r, cdx = pdx / r;
+  const grid = (nx: number, ny: number, at: (i: number, j: number) => [number, number]) => {
+    const z = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) z[j * nx + i] = bed(...at(i, j));
+    return z;
+  };
+  const pz = grid(pnx, pny, (i, j) => [i, j]);
+  const cz = grid(cnx, cny, (i, j) => [ci0 - 0.5 + (i + 0.5) / r, cj0 - 0.5 + (j + 0.5) / r]);
+  const start = (z: Float32Array, nx: number, at: (i: number, j: number) => [number, number]) => z.map((zz, k) => {
+    const [x, y] = at(k % nx, Math.floor(k / nx));
+    return Math.max(0, zz) + (zz < 0 ? 2.5 * Math.exp(-((x - 45) ** 2 + (y - 60) ** 2) / 250) : 0);
+  });
+  const forcing = (nx: number, ny: number, at: (i: number, j: number) => [number, number]) => {
+    const n = nx * ny, pressure = new Float32Array(n), tauX = new Float32Array(n), tauY = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const [x, y] = at(k % nx, Math.floor(k / nx));
+      pressure[k] = 101000 - 2500 * Math.exp(-((x - 60) ** 2 + (y - 60) ** 2) / 900);
+      tauX[k] = 1.8;
+      tauY[k] = 0.6 * Math.sin(x / 13);
+    }
+    return { pressure, tauX, tauY };
+  };
+  const pAt = (i: number, j: number): [number, number] => [i, j];
+  const cAt = (i: number, j: number): [number, number] => [ci0 - 0.5 + (i + 0.5) / r, cj0 - 0.5 + (j + 0.5) / r];
+  const common = { manning: 0.025, coriolis: 6e-5, skip: input.skip };
+  const parent = await Simulation.create(device, { nx: pnx, ny: pny, dx: pdx, dy: pdx, z: pz, ...common,
+    bc: { west: 'radiate', east: 'wall', south: 'wall', north: 'wall' } });
+  const child = await Simulation.create(device, { nx: cnx, ny: cny, dx: cdx, dy: cdx, z: cz, ...common,
+    bc: { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, nested: true });
+  parent.setBoundaryEta(new Float32Array(2 * (pnx + pny)));
+  parent.setState(start(pz, pnx, pAt));
+  child.setState(start(cz, cnx, cAt));
+  parent.setStaticForcing(forcing(pnx, pny, pAt));
+  child.setStaticForcing(forcing(cnx, cny, cAt));
+  const nest = await Nest.link(device, parent, { x0: 0, y0: 0, dx: pdx, nx: pnx, ny: pny },
+    child, { x0: ci0 * pdx, y0: cj0 * pdx, dx: cdx, nx: cnx, ny: cny }, { maxLead: input.live ? 60 : undefined });
+  nest.prime();
+  // tiles idle by the rule in swe.wgsl `idle`, from the water bits
+  const idleTiles = async (sim: Simulation) => {
+    const { act, tilesX, tilesY } = await sim.readSkip();
+    const a = (x: number, y: number) => act[y * tilesX + x];
+    const out = new Set<number>();
+    for (let y = 0; y < tilesY; y++) for (let x = 0; x < tilesX; x++) {
+      if (x * 16 < 4 || y * 16 < 4 || x * 16 + 20 > sim.nx || y * 16 + 20 > sim.ny) continue;
+      if ((a(x, y) & 1) || (a(x - 1, y) & 4) || (a(x + 1, y) & 2) || (a(x, y - 1) & 16) || (a(x, y + 1) & 8)
+        || (a(x - 1, y - 1) & 256) || (a(x + 1, y - 1) & 128) || (a(x - 1, y + 1) & 64) || (a(x + 1, y + 1) & 32)) continue;
+      out.add(y * tilesX + x);
+    }
+    return out;
+  };
+  const tEnd = 5400, early = 300;
+  let idle0: [Set<number>, Set<number>] | undefined;
+  let frames = 0;
+  if (input.live) {
+    let target = 0;
+    let seed = input.live >>> 0;
+    const rand = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return 1 + Math.floor((seed / 2 ** 32) * n); };
+    for (;;) {
+      // as the web app does: stop only on a sample mark (a stop elsewhere cuts a step short)
+      target = Math.min(tEnd, target + rand(90));
+      const mark = Math.min(tEnd, Math.ceil(target / 60 - 1e-9) * 60);
+      const enc = device.createCommandEncoder();
+      parent.encodeUntil(enc, mark, rand(12));
+      nest.encodeSample(enc);
+      child.encodeUntil(enc, mark, rand(36));
+      device.queue.submit([enc.finish()]);
+      frames++;
+      if (!idle0 && (await child.readControl()).t >= early) idle0 = [await idleTiles(parent), await idleTiles(child)];
+      if (frames % 10 === 0 && (await child.readControl()).t >= tEnd - 1e-3) break;
+      if (frames > 1e5) throw new Error('never reached the end');
+    }
+  } else {
+    for (let t = 60; t <= tEnd + 1e-6; t += 60) {
+      await parent.runUntil(t, 'auto');
+      nest.sample();
+      await child.runUntil(t, 'auto');
+      if (!idle0 && t >= early) idle0 = [await idleTiles(parent), await idleTiles(child)];
+    }
+  }
+  const grab = async (sim: Simulation, before: Set<number>) => {
+    const [s, st, c, late, sk] = await Promise.all([sim.readState(), sim.readStats(), sim.readControl(), idleTiles(sim), sim.readSkip()]);
+    return { eta: b64(s.eta), hu: b64(s.hu), hv: b64(s.hv), stats: b64(st), t: c.t, tComp: c.tComp, steps: c.steps, bad: c.bad,
+      idleEarly: before.size, idleLate: late.size, flooded: [...before].filter((k) => !late.has(k)).length,
+      heldGates: sk.held ? 1 : 0 };
+  };
+  const out = { parent: await grab(parent, idle0![0]), child: await grab(child, idle0![1]), frames };
+  for (const x of [nest, parent, child]) x.destroy();
+  return out;
+};
+
+// A step that ends at a limit can land a rounding short of it (here forced through the clock's
+// running compensation), leaving a tiny step to close the gap. A run must not end, and a nest
+// must not take its next sample, before that tiny step, or the result depends on where a batch
+// of steps happened to end. Each interval here is one step long, so every step lands on a limit.
+window.shortLanding = async () => {
+  const L = 1024, ulp = 2 ** -13;   // spacing of float32 just below 1024 is ulp / 2
+  const lake = (n: number) => new Float32Array(n * n).fill(-10);
+  // one grid: a step from L - 1 with compensation 2 ulp lands at L - ulp
+  const one = await Simulation.create(device, { nx: 32, ny: 32, dx: 100, dy: 100, z: lake(32) });
+  one.setState(new Float32Array(32 * 32), undefined, undefined, L - 1, ulp);
+  const c1 = await one.runUntil(L, 1);
+  one.destroy();
+  const nested = async (live: boolean): Promise<ShortRun> => {
+    const pn = 20, cn = 30, cdx = 100 / 3;
+    const parent = await Simulation.create(device, { nx: pn, ny: pn, dx: 100, dy: 100, z: lake(pn), manning: 0.02 });
+    const child = await Simulation.create(device, { nx: cn, ny: cn, dx: cdx, dy: cdx, z: lake(cn), manning: 0.02,
+      bc: { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, nested: true });
+    const peta = new Float32Array(pn * pn).map((_, k) => 0.3 * Math.exp(-(((k % pn) - 4) ** 2 + (Math.floor(k / pn) - 10) ** 2) / 6));
+    parent.setState(peta, undefined, undefined, L - 1);
+    child.setState(new Float32Array(cn * cn), undefined, undefined, L - 1, ulp);
+    const nest = await Nest.link(device, parent, { x0: 0, y0: 0, dx: 100, nx: pn, ny: pn },
+      child, { x0: 500, y0: 500, dx: cdx, nx: cn, ny: cn }, live ? { maxLead: 1 } : {});
+    nest.prime();
+    const end = L + 12;
+    let frames = 0;
+    if (live) {
+      // the child gets one step a frame, so its batch ends right after each landing
+      let mark = L - 1;
+      for (;;) {
+        mark = Math.min(end, mark + 1);
+        const enc = device.createCommandEncoder();
+        parent.encodeUntil(enc, mark, 4);
+        nest.encodeSample(enc);
+        child.encodeUntil(enc, mark, 1);
+        device.queue.submit([enc.finish()]);
+        frames++;
+        const c = await child.readControl();
+        if (c.t >= end && c.dt === 0) break;
+        if (frames > 500) throw new Error('never reached the end');
+      }
+    } else {
+      for (let t = L; t <= end; t++) {
+        await parent.runUntil(t, 'auto');
+        nest.sample();
+        await child.runUntil(t, 'auto');
+      }
+    }
+    const [s, c] = await Promise.all([child.readState(), child.readControl()]);
+    for (const x of [nest, parent, child]) x.destroy();
+    return { t: c.t, steps: c.steps, eta: b64(s.eta), frames };
+  };
+  return { single: { t: c1.t, steps: c1.steps }, lock: await nested(false), live: await nested(true) };
 };
 
 window.harnessReady = true;
