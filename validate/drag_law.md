@@ -31,3 +31,7 @@ Helene, Tampa Bay, resolved gauges (East Bay left out under the convergence rule
 Zijlema is 0.045 m worse, outside the 0.03 m allowance: the tuned cap stays. The two laws
 differ by 4-5 cm everywhere, the published one running slightly low. Milton, Ian and
 Idalia were not run with Zijlema, since it was not adopted.
+
+Re-run on the current engine (commit f546014, `validate/rerun_all.sh`): the same peaks to the
+centimetre; mean absolute errors 0.034 m (tuned cap) and 0.078 m (Zijlema), 0.044 m apart.
+The decision stands.

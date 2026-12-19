@@ -1,6 +1,6 @@
 # Convergence
 
-All runs from commit d60c5fd, clean.
+All runs from commit f546014, clean.
 
 For Helene (surge) and Ian (the bay draining), each variant changes one thing from the production run: storm forcing refreshed every 60 s instead of 300 s, a smaller time step (CFL 0.30 instead of 0.45), the bay grid at 100 m instead of 150 m, and the Gulf grid at 1.25 km instead of 2.5 km. Reported: the change in modelled peak and lowest level at the Tampa Bay gauges, and in RMSE against the gauges.
 
