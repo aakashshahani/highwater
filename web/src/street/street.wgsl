@@ -11,6 +11,7 @@ struct View {
   fog: vec4f,       // colour, density
   stand: vec4f,     // standpoint x, y, ground, scale-figure shown
   clip: vec4f,      // reflection pass: plane height, 1 when drawing the reflection; target size (px)
+  light: vec4f,     // daylight (0 night .. 1 overcast day, from the sun's height then), street lamps on (0..1)
 };
 
 @group(0) @binding(0) var<uniform> V: View;
@@ -27,7 +28,9 @@ fn below_mirror(z: f32) -> bool { return V.clip.y > 0.5 && z < V.clip.x - 0.02; 
 
 const MOON_DIR = vec3f(-0.36, 0.62, 0.70);
 const LAMP = vec3f(1.0, 0.72, 0.42);
-const AMBIENT = vec3f(0.030, 0.036, 0.050);
+const NIGHT = vec3f(0.030, 0.036, 0.050);
+const DAY = vec3f(0.30, 0.32, 0.35);   // under storm cloud: grey, from everywhere
+fn amb() -> vec3f { return mix(NIGHT, DAY, V.light.x); }
 
 fn idx(i: i32, j: i32) -> u32 {
   let ii = clamp(i, 0, i32(V.dims.x) - 1);
@@ -48,12 +51,23 @@ fn lamp_light(p: vec2f) -> f32 {
   let t = f - floor(f);
   let a = mix(LM[idx(i, j)], LM[idx(i + 1, j)], t.x);
   let b = mix(LM[idx(i, j + 1)], LM[idx(i + 1, j + 1)], t.x);
-  return mix(a, b, t.y);
+  return mix(a, b, t.y) * V.light.y;   // lamps switch on at dusk
 }
+
+// a soft tone curve: night colours pass almost unchanged, daylight is compressed toward white
+fn tone(c: vec3f) -> vec3f { return c * (1.0 + c / 4.0) / (1.0 + c); }
 
 fn fogged(c: vec3f, p: vec3f) -> vec3f {
   let d = distance(p, V.eye.xyz);
-  return mix(V.fog.rgb, c, exp(-d * V.fog.w));
+  return tone(mix(V.fog.rgb, c, exp(-d * V.fog.w)));
+}
+
+// smooth value noise (for ground texture without a checkerboard)
+fn vnoise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = p - i;
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2f(1, 0)), u.x), mix(hash21(i + vec2f(0, 1)), hash21(i + vec2f(1, 1)), u.x), u.y);
 }
 
 // The water level to draw at a cell: its own where it is wet; under a building block or a dry
@@ -108,8 +122,8 @@ fn fs_ground(o: GridOut) -> @location(0) vec4f {
   // lawns dark green-grey; low ground (marsh, sand) paler; below the normal sea: wet mud
   let z = o.world.z;
   var base = mix(vec3f(0.050, 0.062, 0.042), vec3f(0.075, 0.072, 0.060), smoothstep(0.3, -0.2, z));
-  base *= 0.85 + 0.3 * hash21(floor(o.world.xy * 0.5));
-  let lit = AMBIENT + 0.16 * max(dot(o.normal, MOON_DIR), 0.0) * vec3f(0.6, 0.68, 0.85) + LAMP * 1.6 * lamp_light(o.world.xy);
+  base *= 0.8 + 0.25 * vnoise(o.world.xy * 0.35) + 0.15 * vnoise(o.world.xy * 1.7);
+  let lit = amb() + 0.16 * max(dot(o.normal, MOON_DIR), 0.0) * vec3f(0.6, 0.68, 0.85) + LAMP * 1.6 * lamp_light(o.world.xy);
   return vec4f(fogged(base * lit * 4.0 * V.misc.y, o.world), 1.0);
 }
 
@@ -170,7 +184,7 @@ fn fs_water(o: GridOut) -> @location(0) vec4f {
   let suv = o.pos.xy / V.clip.zw + n.xy * vec2f(0.035, -0.035);
   let mirror = textureSampleLevel(REFL, SAMP, clamp(suv, vec2f(0.001), vec2f(0.999)), 0.0).rgb;
   let spec = pow(max(dot(r, MOON_DIR), 0.0), 120.0) * 0.4;
-  var c = body * (AMBIENT * 5.0 + LAMP * lamp_light(o.world.xy) * 0.8) + mirror * (0.30 + 0.65 * fres) + spec * vec3f(0.7, 0.75, 0.85);
+  var c = body * (amb() * 5.0 + LAMP * lamp_light(o.world.xy) * 0.8) + mirror * (0.30 + 0.65 * fres) + spec * vec3f(0.7, 0.75, 0.85);
   // churned where it runs fast or meets the edge of the dry ground
   let foam = smoothstep(0.9, 2.2, speed) * 0.25 + smoothstep(0.08, 0.0, o.depth) * 0.3;
   c = mix(c, vec3f(0.22, 0.21, 0.18) * (0.3 + LAMP * lamp_light(o.world.xy)), foam);
@@ -198,11 +212,11 @@ fn vs_road(@location(0) p: vec3f, @location(1) uv: vec2f) -> RoadOut {
 @fragment
 fn fs_road(o: RoadOut) -> @location(0) vec4f {
   if (below_mirror(o.world.z)) { discard; }
-  var c = vec3f(0.055, 0.056, 0.060) * (0.85 + 0.3 * hash21(floor(o.world.xy * 2.0)));
+  var c = vec3f(0.055, 0.056, 0.060) * (0.88 + 0.24 * vnoise(o.world.xy * 3.0));
   // a worn centre line on wider roads, and pale kerbs
   let kerb = smoothstep(0.88, 0.97, abs(o.uv.y));
   c = mix(c, vec3f(0.16, 0.16, 0.15), kerb * 0.7);
-  let lit = AMBIENT * 4.0 + LAMP * 2.6 * lamp_light(o.world.xy);
+  let lit = amb() * 4.0 + LAMP * 2.6 * lamp_light(o.world.xy);
   return vec4f(fogged(c * lit * 4.0 * V.misc.y, o.world), 1.0);
 }
 
@@ -237,7 +251,7 @@ fn fs_house(o: HouseOut) -> @location(0) vec4f {
   if (below_mirror(o.world.z)) { discard; }
   let hsh = o.info.x;
   let lamp = lamp_light(o.world.xy + o.normal.xy * 4.0);
-  let lit = AMBIENT * 2.2 + 0.08 * max(dot(o.normal, MOON_DIR), 0.0) * vec3f(0.6, 0.68, 0.85) + LAMP * 0.8 * lamp;
+  let lit = amb() * 2.2 + 0.08 * max(dot(o.normal, MOON_DIR), 0.0) * vec3f(0.6, 0.68, 0.85) + LAMP * 0.8 * lamp;
   if (o.info.y > 0.5) {
     // roofs: grey shingle, terracotta or white, by house
     let roof = select(select(vec3f(0.20, 0.20, 0.21), vec3f(0.30, 0.17, 0.12), hsh > 0.55), vec3f(0.42, 0.42, 0.40), hsh > 0.85);
@@ -257,7 +271,7 @@ fn fs_house(o: HouseOut) -> @location(0) vec4f {
     // lit, or dark glass with a little sky in it; all dark once water is inside (power off)
     let on = hash21(vec2f(col + hsh * 97.0, row + hsh * 13.0)) < 0.62 && o.info.z < 0.5;
     let warm = vec3f(1.0, 0.70, 0.40) * (0.8 + 0.7 * hash11(col * 3.7 + hsh));
-    c = select(vec3f(0.030, 0.036, 0.048) + c * 0.15, warm * 1.8, on);
+    c = select(vec3f(0.030, 0.036, 0.048) * (1.0 + 6.0 * V.light.x) + c * 0.15, mix(warm * 1.8, c * 0.5 + warm * 0.25, V.light.x), on);
   }
   return vec4f(fogged(c * V.misc.y, o.world), 1.0);
 }
@@ -304,8 +318,8 @@ fn fs_lamp(o: GlowOut) -> @location(0) vec4f {
   if (r > 1.0) { discard; }
   let core = smoothstep(0.11, 0.0, r);
   let halo = exp(-r * 4.0) * 0.8 + exp(-r * 1.4) * 0.22;   // a bright bulb in rain haze
-  let c = LAMP * (core * 3.0 + halo) * V.misc.y;
-  return vec4f(c, core + halo * 0.5);
+  let c = LAMP * (core * 3.0 + halo) * V.misc.y * V.light.y;
+  return vec4f(c, (core + halo * 0.5) * V.light.y);
 }
 
 // ------------------------------------------------------------------ the scale: a person and a post
@@ -338,12 +352,13 @@ fn vs_mark(@builtin(vertex_index) v: u32) -> MarkOut {
 @fragment
 fn fs_mark(o: MarkOut) -> @location(0) vec4f {
   if (V.stand.w < 0.5 || below_mirror(o.world.z)) { discard; }
-  let lit = AMBIENT * 4.0 + LAMP * 2.0 * lamp_light(o.world.xy);
+  let lit = amb() * 4.0 + LAMP * 2.0 * lamp_light(o.world.xy);
   if (o.kind > 0.5) {
     // a depth post: bands one foot (0.3048 m) tall, white and red, numbered by the HUD
     let band = u32(floor(o.q.y / 0.3048)) % 2u;
     let c = select(vec3f(0.85, 0.85, 0.82), vec3f(0.80, 0.16, 0.12), band == 1u);
-    return vec4f(fogged(c * lit * 5.0 * V.misc.y + c * 0.08, o.world), 1.0);
+    // painted, so it reads by day and by night: lit like a wall, never brighter than its paint
+    return vec4f(fogged(c * min(lit * 5.0 * V.misc.y + 0.08, vec3f(0.9)), o.world), 1.0);
   }
   // a person 1.75 m tall, in silhouette with a lit outline (head, shoulders, body, legs)
   let y = o.q.y;
@@ -352,7 +367,8 @@ fn fs_mark(o: MarkOut) -> @location(0) vec4f {
   let body = y > 0.85 && y < 1.48 && x < 0.21 - max(0.0, y - 1.38) * 0.8;
   let legs = y <= 0.85 && x > 0.02 && x < 0.15;
   if (!(head || body || legs)) { discard; }
-  return vec4f(fogged(vec3f(0.10, 0.11, 0.13) * (0.4 + lit * 6.0) * V.misc.y, o.world), 1.0);
+  // dark rain gear: readable against the water at night and against grey daylight
+  return vec4f(fogged(vec3f(0.10, 0.11, 0.13) * min(0.4 + lit * 6.0 * V.misc.y, vec3f(2.2)), o.world), 1.0);
 }
 
 // ------------------------------------------------------------------ sky
@@ -376,6 +392,7 @@ fn fs_sky(o: SkyOut) -> @location(0) vec4f {
   let up = select(d.z, -d.z, V.clip.y > 0.5);
   let glow = exp(-max(up, 0.0) * 6.0);
   var c = mix(vec3f(0.020, 0.022, 0.030), vec3f(0.16, 0.10, 0.060), glow * 0.8);
+  c = mix(c, mix(vec3f(0.36, 0.38, 0.41), vec3f(0.48, 0.50, 0.52), glow), V.light.x);   // overcast by day
   c = mix(c, V.fog.rgb, 0.25);
   return vec4f(c * V.misc.y, 1.0);
 }

@@ -13,13 +13,13 @@ import { StreetCamera } from './camera';
 import { StreetScene, type StreetFeatures } from './scene';
 
 interface Spot { name: string; x: number; y: number; yaw: number }
-interface Place { title: string; storm: string; from: number; saved: number; spots: Spot[] }
+interface Place { title: string; storm: string; from: number; saved: number; lat: number; lon: number; spots: Spot[] }
 
 // Standpoints: road points where the validated street run puts Helene's water 1.15-1.31 m deep
 // (validate/out/street_helene-2024_shore-acres.json), on four different streets.
 const PLACES: Record<string, Place> = {
   'shore-acres': {
-    title: 'Shore Acres, St. Petersburg', storm: 'helene-2024', from: 44, saved: 49,
+    title: 'Shore Acres, St. Petersburg', storm: 'helene-2024', from: 44, saved: 49, lat: 27.811, lon: -82.6045,
     spots: [
       { name: 'Shore Acres Boulevard NE', x: 688, y: 588, yaw: 0.9 },
       { name: 'Huntington Street NE', x: 961, y: 1363, yaw: 2.4 },
@@ -30,6 +30,22 @@ const PLACES: Record<string, Place> = {
 };
 
 const FT = 0.3048;
+
+/** The sun's height above the horizon (degrees) at a place and moment (NOAA's simplified
+ * solar position, good to a fraction of a degree). */
+export function sunElevation(epochSeconds: number, lat: number, lon: number): number {
+  const rad = Math.PI / 180;
+  const n = epochSeconds / 86400 + 2440587.5 - 2451545.0;   // days since J2000.0
+  const L = (280.460 + 0.9856474 * n) % 360;
+  const g = (357.528 + 0.9856003 * n) * rad;
+  const lambda = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
+  const eps = (23.439 - 4e-7 * n) * rad;
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
+  const gmst = (18.697374558 + 24.06570982441908 * n) % 24;
+  const ha = (gmst * 15 + lon) * rad - ra;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha)) / rad;
+}
 const feet = (m: number) => {
   const inches = Math.round(m / FT * 12);
   return inches < 12 ? `${inches} in` : `${Math.floor(inches / 12)} ft ${inches % 12} in`;
@@ -139,7 +155,9 @@ export async function streetMain(placeId: string) {
       const cam = camera.update(dtReal);
       if (scene) {
         const proj = perspective(0.9, scene.aspect, 0.3, 4000);
-        scene.render(enc, { viewProj: multiply(proj, cam.matrix), eye: cam.eye, time: now / 1000, exposure: 1.7, rain: 0.8, stand: [spot.x, spot.y], mirror });
+        scene.render(enc, { viewProj: multiply(proj, cam.matrix), eye: cam.eye, time: now / 1000, exposure: 1.7, rain: 0.8, stand: [spot.x, spot.y], mirror,
+          // daylight from the sun's height then (twilight from 6 degrees below the horizon to 6 above)
+          day: Math.min(1, Math.max(0, (sunElevation(run.epoch0 + simT, place.lat, place.lon) + 6) / 12)) });
       }
       device.queue.submit([enc.finish()]);
       if (encoded > 0) {

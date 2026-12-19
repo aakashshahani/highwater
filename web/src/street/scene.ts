@@ -14,7 +14,7 @@ export interface StreetFeatures {
 
 export interface StreetGrid { nx: number; ny: number; dx: number; ground: Float32Array; S: GPUBuffer; U0: GPUBuffer }
 
-const UNIFORM_BYTES = 224;   // street.wgsl View
+const UNIFORM_BYTES = 240;   // street.wgsl View
 const LAMP_SPACING = 38;   // m along a road between street lamps
 
 export class StreetScene {
@@ -260,7 +260,7 @@ export class StreetScene {
   /** Draw a frame. mirror: the height of the water's surface to reflect the street in (the
    * water near the standpoint; within a street it is level to a few centimetres). */
   render(enc: GPUCommandEncoder, s: { viewProj: Mat4; eye: [number, number, number]; time: number; exposure: number; rain: number;
-    stand: [number, number] | null; mirror: number }) {
+    stand: [number, number] | null; mirror: number; day: number }) {
     const tex = this.targets();
     const write = (buf: GPUBuffer, vp: Mat4, reflection: boolean) => {
       const u = new ArrayBuffer(UNIFORM_BYTES);
@@ -270,9 +270,12 @@ export class StreetScene {
       fv.set([...s.eye, s.time], 32);
       uv.set([this.grid.nx, this.grid.ny, 0, 0], 36);
       fv.set([this.grid.dx, s.exposure, s.rain, 1], 40);
-      fv.set([0.045, 0.052, 0.066, 0.0042], 44);
+      // rain haze: dark blue-grey at night, grey by day
+      const fog = [0.045 + 0.33 * s.day, 0.052 + 0.33 * s.day, 0.066 + 0.33 * s.day];
+      fv.set([...fog, 0.0042], 44);
       fv.set(s.stand ? [s.stand[0], s.stand[1], this.groundAt(s.stand[0], s.stand[1]), 1] : [0, 0, 0, 0], 48);
       fv.set([s.mirror, reflection ? 1 : 0, tex.width, tex.height], 52);
+      fv.set([s.day, 1 - Math.min(1, s.day / 0.6), 0, 0], 56);   // street lamps on below 60% daylight
       this.device.queue.writeBuffer(buf, 0, u);
     };
     // the reflected view: the world mirrored in the plane z = mirror (z -> 2 mirror - z)
