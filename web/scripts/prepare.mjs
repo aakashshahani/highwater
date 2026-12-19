@@ -10,7 +10,7 @@ const copy = (from, to, keep) => {
   mkdirSync(join(dst, to), { recursive: true });
   for (const f of readdirSync(join(src, from)).filter(keep)) copyFileSync(join(src, from, f), join(dst, to, f));
 };
-copy('web', 'grids', (f) => /^(shelf|bay|street_[a-z-]+)\.(bin|json)$/.test(f));
+copy('web', 'grids', (f) => /^(shelf|bay|street_[a-z0-9-]+)\.(bin|json)$/.test(f));
 // street grids' buildings and roads (OpenStreetMap), for drawing
 if (existsSync(join(src, 'street'))) copy('street', 'street', (f) => f.endsWith('_buildings.json'));
 copy('storms', 'storms', (f) => f.endsWith('.json'));
