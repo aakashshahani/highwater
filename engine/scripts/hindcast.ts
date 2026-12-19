@@ -270,7 +270,8 @@ const stamp = {
   made: new Date().toISOString(),
 };
 mkdirSync(join(ROOT, 'validate/out'), { recursive: true });
-writeFileSync(join(ROOT, 'validate/out', `hindcast_gpu_${storm}_${gridName}${TAG}.json`), JSON.stringify({
+// a street run writes the street grid's result only (the bay run under it is the production one)
+if (!STREET) writeFileSync(join(ROOT, 'validate/out', `hindcast_gpu_${storm}_${gridName}${TAG}.json`), JSON.stringify({
   storm, grid: gridName, stamp, steps: out.steps, gpu_seconds: out.ms / 1000, manning: MANNING, cd_cap: asset.params.cd_cap, gauges: rows,
   times: out.times, series: out.series, etaMax: out.etaMax,
 }));
