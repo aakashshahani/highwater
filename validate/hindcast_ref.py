@@ -6,6 +6,10 @@ Compares modelled surge with each gauge's non-tidal residual (measured minus the
 harmonic prediction): tides are not modelled yet, so neither side includes them.
 
     python validate/hindcast_ref.py helene-2024
+
+Each gauge reads the same cell as the GPU run of the shelf grid alone
+(validate/out/hindcast_gpu_<storm>_shelf.json, engine/scripts/hindcast.ts <storm> shelf),
+and the two runs' gauge series are compared at the end (largest difference per gauge).
 """
 from __future__ import annotations
 
@@ -67,13 +71,11 @@ def main(storm: str) -> None:
                         pressure=lambda t: forcing_at(t)["p"], coriolis=f, manning=MANNING_SEA),
     )
 
-    # each gauge reads the nearest cell that starts wet
-    probes = []
-    for g in gauges:
-        d = (lat - g["lat"]) ** 2 + ((lon - g["lon"]) * np.cos(np.radians(g["lat"]))) ** 2
-        d = np.where(z < -0.5, d, np.inf)
-        j, i = np.unravel_index(np.argmin(d), d.shape)
-        probes.append((g["id"], g["name"], int(j), int(i)))
+    # each gauge reads the cell the GPU run of this grid reads (its probe rule: hindcast.ts)
+    gpu = json.loads((ROOT / "validate" / "out" / f"hindcast_gpu_{storm}_shelf.json").read_text())
+    cells = {g["id"]: g["cell"] for g in gpu["gauges"]}
+    nx = z.shape[1]
+    probes = [(g["id"], g["name"], cells[g["id"]] // nx, cells[g["id"]] % nx) for g in gauges if g["id"] in cells]
 
     eta = np.maximum(np.zeros_like(z), z)
     hu, hv = np.zeros_like(z), np.zeros_like(z)
@@ -95,9 +97,12 @@ def main(storm: str) -> None:
                 hours = (t - t0) / 3600
                 print(f"  {hours:5.1f} h, {steps} steps, {time.time() - clock:5.0f} s wall", flush=True)
 
-    out = {"storm": storm, "grid": "shelf", "steps": steps, "wall_s": time.time() - clock,
+    out = {"storm": storm, "grid": "shelf", "steps": steps, "wall_s": time.time() - clock, "gpu_run": gpu["stamp"]["commit"],
            "params": track.params.__dict__, "manning": MANNING_SEA, "gauges": []}
-    for g, (pid, name, j, i) in zip(gauges, probes, strict=True):
+    by_id = {g["id"]: g for g in gauges}
+    gpu_series = dict(zip([g["id"] for g in gpu["gauges"]], gpu["series"], strict=True))
+    for pid, name, j, i in probes:
+        g = by_id[pid]
         obs = dict(g["observed"])
         pred = dict(g["predicted"])
         resid = [(epoch(k), v - pred[k]) for k, v in obs.items() if k in pred]
@@ -115,9 +120,11 @@ def main(storm: str) -> None:
             "peak_obs": peak_obs, "peak_model": peak_mod, "low_obs": low_obs, "low_model": low_mod,
             "rmse": float(np.sqrt(np.mean((model_at_obs - (rv - base)) ** 2))),
             "series_model": [(float(a), float(b)) for a, b in zip(mt, mv, strict=True)][::3],
+            # largest difference from the GPU run's series at its output times (s since t0)
+            "vs_gpu_max_m": float(np.max(np.abs(np.interp(np.array(gpu["times"]) + t0, mt, mv) - np.array(gpu_series[pid])))),
         })
         print(f"{pid} {name[:24]:24s} surge peak obs {peak_obs:5.2f} model {peak_mod:5.2f} | "
-              f"low obs {low_obs:5.2f} model {low_mod:5.2f}")
+              f"low obs {low_obs:5.2f} model {low_mod:5.2f} | vs GPU {out['gauges'][-1]['vs_gpu_max_m']:.3f} m")
     (ROOT / "validate" / "out").mkdir(parents=True, exist_ok=True)
     (ROOT / "validate" / "out" / f"hindcast_ref_{storm}.json").write_text(json.dumps(out))
     np.save(ROOT / "validate" / "out" / f"eta_max_ref_{storm}.npy", eta_max.astype(np.float32))
