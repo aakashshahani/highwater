@@ -49,7 +49,7 @@ Five more storms (Irma, Eta, Michael, Hermine, Debby) are set aside, unrun, for 
 
 ## How it is checked
 
-- 30 GPU tests in headless Chrome (`engine/test`), 46 Python tests (`ref`, `data`, `validate`).
+- 34 GPU tests in headless Chrome (`engine/test`), 46 Python tests (`ref`, `data`, `validate`), 6 web unit tests (`web/test`).
 - Every validated run is stamped with its commit, settings and input hashes; the summary
   refuses unstamped, uncommitted or mixed runs, and rebuilding it from the committed runs must
   give the same report (`validate/tests`).
