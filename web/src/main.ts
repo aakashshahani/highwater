@@ -1,8 +1,7 @@
 /// <reference types="@webgpu/types" />
 // highwater: a hurricane's storm surge, computed live on your GPU.
-import { Simulation } from '../../engine/src/engine';
-import { Nest } from '../../engine/src/nest';
-import { StormForcing, type StormAsset } from '../../engine/src/storm';
+import { type StormAsset } from '../../engine/src/storm';
+import { gpu, NEST_LEAD_S, Run, STORMS } from './run';
 import { Camera } from './render/camera';
 import { multiply, perspective } from './render/math';
 import { Renderer } from './render/renderer';
@@ -18,14 +17,6 @@ import { shiftStorm } from './whatif/shift';
 import { Lab } from './ui/lab';
 import { clockText, trackAt } from './story/track';
 
-const STORMS: Record<string, { name: string; start: string; end: string }> = {
-  'helene-2024': { name: 'Helene', start: '2024-09-25T00:00:00Z', end: '2024-09-27T18:00:00Z' },
-  'milton-2024': { name: 'Milton', start: '2024-10-07T12:00:00Z', end: '2024-10-10T18:00:00Z' },
-  'ian-2022': { name: 'Ian', start: '2022-09-26T12:00:00Z', end: '2022-09-29T18:00:00Z' },
-  'idalia-2023': { name: 'Idalia', start: '2023-08-28T18:00:00Z', end: '2023-08-31T00:00:00Z' },
-};
-const MANNING = 0.022;
-const RAMP_S = 12 * 3600;
 // The scene is a styled night at every hour of the storm, so its moon is a fixed one (low in
 // the north-northwest, ahead of the usual views; three-quarters lit), not the real moon, which is often up by day.
 const MOON = (() => {
@@ -41,118 +32,6 @@ const STORM_MOMENT: Record<string, number> = { 'helene-2024': 49, 'milton-2024':
 // chapter starts a device that falls behind skips ahead to, from the model's own saved state
 // at that hour (same checkpoints), so a slow phone waits within a chapter, not for the story
 const STORY_JUMPS: Record<string, number[]> = { 'helene-2024': [40, 47, 49] };
-const NEST_LEAD_S = 120;     // = the nesting sample interval of the validated runs (engine/scripts/hindcast.ts CHUNK)
-
-async function gpu(): Promise<{ device: GPUDevice; name: string }> {
-  if (!navigator.gpu) throw new Error('This browser has no WebGPU. Chrome, Edge or Safari 26 and later have it.');
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw new Error('No GPU adapter available.');
-  const device = await adapter.requestDevice();
-  device.addEventListener('uncapturederror', (e) => console.error('WebGPU:', (e as GPUUncapturedErrorEvent).error.message));
-  const i = adapter.info;
-  // vendor, family and model, each once (Safari reports "apple" for all three)
-  const words = [i?.vendor, i?.architecture, i?.description].filter(Boolean).join(' ').split(/\s+/).filter(Boolean);
-  return { device, name: [...new Set(words)].join(' ') || 'GPU' };
-}
-
-class Run {
-  shelf!: Simulation;
-  bay!: Simulation;
-  stormShelf!: StormForcing;
-  stormBay!: StormForcing;
-  nest!: Nest;
-  epoch0 = 0;
-  duration = 0;
-  t = 0;              // simulated seconds since epoch0
-  // A frame runs rounds of: shelf steps, edge sample, bay steps, as many as its GPU-time
-  // budget allows (see encode). A round moves both at most one sample interval
-  // (NEST_LEAD_S), so the step counts per round come from the grids' time steps.
-  stepsShelf = 12;
-  stepsBay = 40;
-  dtShelf = 0;    // last time step each grid took (a grid held at a limit reports 0)
-  dtBay = 0;
-
-  static async start(device: GPUDevice, shelf: Grid, bay: Grid, storm: StormAsset, id: string, from?: Checkpoint) {
-    const r = new Run();
-    const info = STORMS[id];
-    r.epoch0 = Date.parse(info.start) / 1000;
-    r.duration = Date.parse(info.end) / 1000 - r.epoch0;
-    // the nest samples every NEST_LEAD_S from the start; the bay's last sample must be the end
-    if (!(r.duration > 0) || r.duration % NEST_LEAD_S !== 0) throw new Error(`${id}: run length ${r.duration} s is not a whole number of ${NEST_LEAD_S} s`);
-    const make = (g: Grid, bc: Record<string, 'eta' | 'wall' | 'radiate'>, nested = false) => Simulation.create(device, {
-      nx: g.nx, ny: g.ny, dx: g.dx, dy: g.dx, z: g.z, manning: MANNING,
-      coriolis: g.lat.map((la) => 2 * 7.2921e-5 * Math.sin((la * Math.PI) / 180)), bc, nested,
-      skip: !new URLSearchParams(location.search).has('noskip'),   // ?noskip: the engine does every held step and dry tile (same results; for checks)
-    });
-    r.shelf = await make(shelf, { west: 'radiate', east: 'radiate', south: 'radiate', north: 'wall' });
-    r.bay = await make(bay, { west: 'eta', east: 'eta', south: 'eta', north: 'eta' }, true);
-    if (from) {
-      // resume where the saved run was; the nest's samples fall on the same marks after it
-      if (from.storm !== id || from.t % NEST_LEAD_S !== 0) throw new Error(`checkpoint for ${from.storm} at ${from.t} s cannot start ${id}`);
-      for (const [sim, s] of [[r.shelf, from.shelf], [r.bay, from.bay]] as const) {
-        sim.setState(s.eta, s.hu, s.hv, from.t, s.tComp);
-        sim.setStats(s.stats);
-      }
-    } else {
-      r.shelf.setState(shelf.z.map((z) => Math.max(0, z)));
-      r.bay.setState(bay.z.map((z) => Math.max(0, z)));
-    }
-    r.stormShelf = await StormForcing.attach(device, r.shelf, storm, shelf.lat, shelf.lon, { epoch0: r.epoch0, ramp: RAMP_S });
-    r.stormBay = await StormForcing.attach(device, r.bay, storm, bay.lat, bay.lon, { epoch0: r.epoch0, ramp: RAMP_S, openBoundary: false });
-    // the shelf may run at most one sample interval past what the bay has caught up to, so
-    // samples are as close together as in the validated runs (validate: CHUNK, 120 s)
-    r.nest = await Nest.link(device, r.shelf, shelf, r.bay, bay, { maxLead: NEST_LEAD_S });
-    r.nest.prime();
-    return r;
-  }
-
-  /** Advance both grids toward time t inside one command buffer. Neither may get there this
-   * frame; the nest keeps the bay on the shelf's real clock whatever happens. */
-  /** At most `budget` cell-steps toward time t: whole rounds (shelf, edge sample, bay) when
-   * the budget allows, else part of one (the rest follows next frame; the nest waits). How the
-   * steps fall into frames does not change them. Returns the cell-steps encoded. */
-  encode(enc: GPUCommandEncoder, t: number, budget: number): number {
-    // stop only on a sample mark, as the validated runs do (their chunks end there): a stop
-    // anywhere else cuts a time step short and the run drifts from them by millimetres
-    const tEnd = Math.min(this.duration, Math.ceil(t / NEST_LEAD_S - 1e-9) * NEST_LEAD_S);
-    const ns = this.shelf.nx * this.shelf.ny, nb = this.bay.nx * this.bay.ny;
-    const round = this.stepsShelf * ns + this.stepsBay * nb;
-    let rounds = Math.max(1, Math.min(12, Math.floor(budget / round)));
-    let ss = this.stepsShelf, sb = this.stepsBay;
-    if (budget < round) {
-      rounds = 1;
-      ss = Math.max(1, Math.floor((ss * budget) / round));
-      sb = Math.max(1, Math.floor((sb * budget) / round));
-    }
-    for (let c = 0; c < rounds; c++) {
-      this.shelf.encodeUntil(enc, tEnd, ss);
-      this.nest.encodeSample(enc);
-      this.bay.encodeUntil(enc, tEnd, sb);
-    }
-    this.t = t;
-    return rounds * (ss * ns + sb * nb);
-  }
-
-  /** Check, without stalling the frame, how far the GPU got, and size the next batches. */
-  async adapt() {
-    const [a, b] = await Promise.all([this.shelf.readControl(), this.bay.readControl()]);
-    this.shelf.check(a);  // throws on any impossible state; the loop stops and says so
-    this.bay.check(b);
-    // each grid's free time step: dt itself reads 0 while a grid waits at its limit, which the
-    // bay does at the end of nearly every frame
-    if (a.freeDt > 0) this.dtShelf = a.freeDt;
-    if (b.freeDt > 0) this.dtBay = b.freeDt;
-    // enough steps for each grid to cover one sample interval per round (a few spare: the
-    // time step changes); steps beyond a limit do nothing but still cost a pass
-    if (this.dtShelf > 0) this.stepsShelf = Math.min(200, Math.ceil(NEST_LEAD_S / this.dtShelf * 1.1) + 1);
-    if (this.dtBay > 0) this.stepsBay = Math.min(400, Math.ceil(NEST_LEAD_S / this.dtBay * 1.1) + 1);
-    return { shelf: a, bay: b };
-  }
-
-  destroy() {
-    for (const x of [this.stormShelf, this.stormBay, this.nest, this.shelf, this.bay]) x.destroy();
-  }
-}
 
 async function main() {
   const hud = new Hud(document.getElementById('hud')!);
@@ -568,4 +447,7 @@ async function main() {
   }
 }
 
-main();
+// ?street=<place>: the street-level page (src/street/page.ts)
+const streetPlace = new URLSearchParams(location.search).get('street');
+if (streetPlace) import('./street/page').then((m) => m.streetMain(streetPlace));
+else main();
