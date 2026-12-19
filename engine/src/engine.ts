@@ -311,7 +311,9 @@ export class Simulation {
       if (c.dt > 0) this.last = { t: c.t, dt: c.dt };
       else this.last.t = c.t;
       onProgress?.(c.t, c.steps);
-      if (c.t >= tEnd - 1e-6 * Math.max(1, Math.abs(tEnd)) || c.dt === 0) return c;
+      // done only when held at the limit (dt = 0): a grid within a rounding of tEnd may still
+      // owe a tiny step, and a run must not end before it on some batch sizes but not others
+      if (c.dt === 0) return c;
     }
   }
 

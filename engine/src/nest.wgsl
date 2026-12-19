@@ -52,11 +52,16 @@ fn newest_time() -> f32 { return select(SL.t0, SL.t1, SL.newest == 1u); }
 @compute @workgroup_size(1)
 fn nest_decide() {
   let tn = newest_time();
-  let caught_up = ctl.t >= tn - tol(tn);
+  // Each grid must have finished stepping to its limit (its clock reads dt = 0): a step that
+  // ends at a limit can land a rounding short of it, and the tiny step that closes the gap
+  // must come before the sample whether or not a batch of steps happened to end in between,
+  // or how steps fall into frames would change the result (found by engine/test/skip.test.ts
+  // and LIVE hindcasts: one bay step in 58,697 went missing in some frame patterns)
+  let caught_up = ctl.t >= tn - tol(tn) && ctl.dt == 0.0;
   // with a lead set, only once the parent has gone the whole interval: samples then fall on
   // the same marks (every max_lead from the start) as in a lockstep run with that chunk
   let full = NP.max_lead > 1.0e30 || pctl.t >= tn + NP.max_lead - tol(tn + NP.max_lead);
-  let moved = pctl.t > tn + tol(tn) && full;
+  let moved = pctl.t > tn + tol(tn) && full && pctl.dt == 0.0;
   SL.take = select(0u, 1u, NP.force == 1u || (caught_up && moved));
 }
 
