@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { shiftStorm } from '../src/whatif/shift.ts';
 
+// Milton's real track from data/out/storms (git-ignored), with the long wind-profile blob cut short
 const R = 6371000, rad = Math.PI / 180;
-const milton = JSON.parse(readFileSync(new URL('../../data/out/storms/milton-2024.json', import.meta.url), 'utf8'));
+const milton = JSON.parse(readFileSync(new URL('./fixtures/milton-2024-track.json', import.meta.url), 'utf8'));
 const km = (la1: number, lo1: number, la2: number, lo2: number) => {
   const a = Math.sin(((la2 - la1) * rad) / 2) ** 2 + Math.cos(la1 * rad) * Math.cos(la2 * rad) * Math.sin(((lo2 - lo1) * rad) / 2) ** 2;
   return (2 * R * Math.asin(Math.sqrt(a))) / 1000;
