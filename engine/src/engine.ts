@@ -389,6 +389,13 @@ export class Simulation {
     return Float32Array.from(cells, (_, i) => raw[4 * i]);
   }
 
+  /** One cell's whole record since the run began (4 values: highest level, when, when first
+   * wet or -1, fastest current), as the statistics pass keeps it after every step. */
+  async readCellStats(cell: number): Promise<Float32Array> {
+    if (!Number.isInteger(cell) || cell < 0 || cell >= this.nx * this.ny) throw new Error(`cell ${cell} is not in the grid`);
+    return new Float32Array(await this.read(this.STATS, 16, [cell * 16]));
+  }
+
   /** Copy `bytes` from src (or, with `from`, 16 bytes from each of those offsets) and map it. */
   async read(src: GPUBuffer, bytes: number, from?: number[]): Promise<ArrayBuffer> {
     if (this.destroyed) throw new Error('read from a destroyed simulation');
