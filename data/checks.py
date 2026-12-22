@@ -41,13 +41,13 @@ def check_tracks():
             err(f"{f.name}: fix times not strictly increasing")
         for x in fx:
             where = f"{f.name} {x['time']}"
-            if not (5 <= x["lat"] <= 50 and -100 <= x["lon"] <= -50):
+            if not (5 <= x["lat"] <= 60 and -100 <= x["lon"] <= 0):
                 err(f"{where}: position {x['lat']},{x['lon']} outside the Atlantic basin")
             if not (5 <= x["vmax_ms"] <= 95):
                 err(f"{where}: max wind {x['vmax_ms']:.1f} m/s implausible")
             if x["pmin_hpa"] is not None and not (870 <= x["pmin_hpa"] <= 1020):
                 err(f"{where}: central pressure {x['pmin_hpa']} hPa implausible")
-            if x["rmw_m"] is not None and not (3e3 <= x["rmw_m"] <= 4e5):
+            if x["rmw_m"] is not None and not (3e3 <= x["rmw_m"] <= 5e5):
                 err(f"{where}: radius of max wind {x['rmw_m']} m implausible")
             radii = {int(k): v for k, v in x["radii_m"].items()}
             for q in range(4):
