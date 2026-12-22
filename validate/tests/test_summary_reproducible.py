@@ -26,7 +26,7 @@ def test_summary_matches_the_runs_it_was_built_from(mode, table):
         f"{table} is stale: rebuild it with python validate/summary.py {mode}"
 
 
-@pytest.mark.parametrize("mode", ["", "_hrrr"])
+@pytest.mark.parametrize("mode", ["", "_hrrr", "_final", "_final_hrrr"])
 def test_the_table_shows_where_the_model_beats_no_surge(mode):
     """The comparison the README quotes. Milton's and Ian's peaks were tiny, so a small
     error there is no evidence of skill; over the whole record the model wins everywhere."""
