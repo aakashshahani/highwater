@@ -10,15 +10,24 @@ NOAA tide gauges in four hurricanes, and the site replays exactly the model that
 ## How well it works
 
 Tuned on one storm (one number, the ceiling on the sea surface's drag), then run once on
-three others. Errors are mean absolute errors at the five Tampa Bay tide gauges, in metres of
-surge (measured level minus NOAA's predicted tide).
+three others. Surge is the measured level minus NOAA's predicted tide. Errors are in metres,
+each next to the error of predicting no surge at all:
 
-| Storm | Set | Peak error | Lowest-level error |
-|---|---|---|---|
-| Helene 2024 | tuned on | 0.03 | 0.04 |
-| Milton 2024 | held out | 0.22 | 0.41 |
-| Ian 2022 | held out | 0.03 | 0.47 |
-| Idalia 2023 | held out | 0.09 | 0.12 |
+| Storm | Set | Peak: model / no surge | Lowest level: model / no surge | Whole record (RMSE): model / no surge |
+|---|---|---|---|---|
+| Helene 2024 | tuned on | 0.03 / 1.81 | 0.04 / 0.08 | 0.13 / 0.46 |
+| Idalia 2023 | held out | 0.09 / 1.21 | 0.12 / 0.15 | 0.10 / 0.30 |
+| Ian 2022 | held out | 0.03 / 0.04 | 0.47 / 1.85 | 0.23 / 0.57 |
+| Milton 2024 | held out | 0.22 / 0.22 | 0.41 / 0.76 | 0.18 / 0.21 |
+
+Peaks and lowest levels are mean absolute errors at four Tampa Bay gauges; the RMSE is over all
+10 or 11 Gulf gauges scored. A fifth Tampa Bay gauge, East Bay, is left out because its value still
+changes with the grid size. With it, the lowest-level errors are larger (0.53 for Milton, 0.79 for
+Ian).
+
+Over the whole record the model beats "no surge" in all four storms, though only narrowly in
+Milton. Its held-out skill at peaks rests on Idalia: Ian and Milton pushed water out of the bay,
+so there was almost no peak to predict there and a small error proves nothing.
 
 The weak point is how far the bay drains when the wind blows the water out (Ian, Milton).
 That error is in the storm's wind, not the solver: the wind built from the Hurricane
@@ -49,10 +58,11 @@ Five more storms (Irma, Eta, Michael, Hermine, Debby) are set aside, unrun, for 
 
 ## How it is checked
 
-- 34 GPU tests in headless Chrome (`engine/test`), 46 Python tests (`ref`, `data`, `validate`), 6 web unit tests (`web/test`).
+- 38 GPU tests in headless Chrome (`engine/test`), run locally because they need a GPU; 52 Python
+  tests (`ref`, `data`, `validate`) and 6 web unit tests (`web/test`), also run in CI.
 - Every validated run is stamped with its commit, settings and input hashes; the summary
-  refuses unstamped, uncommitted or mixed runs, and rebuilding it from the committed runs must
-  give the same report (`validate/tests`).
+  refuses unstamped, uncommitted or mixed runs, and rebuilding it from the committed runs and
+  gauge records (`validate/gauges`) must give the same report (`validate/tests`).
 - Convergence: refining the forcing interval, time step or Gulf grid moves no Tampa Bay gauge
   by more than about 2 cm, and the 100 m bay grid moves four of five by at most 2 cm; the
   fifth (East Bay) is marked unresolved and left out of averages (`validate/out/convergence.md`,
