@@ -14,6 +14,9 @@ export class WhatIfPanel {
   /** at the end: the map shows the moved storm's highest water, or its difference from the real track's */
   view: 'diff' | 'max' = 'diff';
 
+  /** added to the links that move the storm, so a pin stays put */
+  keep = '';
+
   constructor(root: HTMLElement, private storm: string, private name: string, private north: number,
     readonly gauges: WhatIfGauge[]) {
     this.el = document.createElement('div');
@@ -39,7 +42,7 @@ export class WhatIfPanel {
     const km = Math.abs(this.north);
     const rows = this.gauges.map((g) => `<tr><td>${g.name}${g.unresolved ? ' <span class="faint">(not resolved)</span>' : ''}</td>
       <td class="num">${fmt(g.model_peak)} / ${fmt(g.model_low)}</td><td class="num">${fmt(this.hi.get(g.id))} / ${fmt(this.lo.get(g.id))}</td></tr>`).join('');
-    const moves = SHIFTS.map((s) => `<a class="${s === this.north ? 'on' : ''}" href="?whatif=${this.storm}&north=${s}">${s > 0 ? '+' : '−'}${Math.abs(s)} km</a>`).join('');
+    const moves = SHIFTS.map((s) => `<a class="${s === this.north ? 'on' : ''}" href="?whatif=${this.storm}&north=${s}${this.keep}">${s > 0 ? '+' : '−'}${Math.abs(s)} km</a>`).join('');
     this.el.innerHTML = `
       <h2>What if ${this.name} had tracked ${km} km further ${dir}?</h2>
       <p>The same storm, moved: every position on the Hurricane Center's track shifted ${km} km ${dir}, with its
@@ -51,6 +54,6 @@ export class WhatIfPanel {
       <p class="fine">Highest / lowest water above the tide, metres. Both columns are this model: the real track's
         validated run, and the moved storm as computed here (highest after every step; lowest read every few
         simulated minutes). Not a forecast.</p>
-      <p class="moves">Move it: ${moves} <a href="?storm=${this.storm}">real track</a></p>`;
+      <p class="moves">Move it: ${moves} <a href="?storm=${this.storm}${this.keep}">real track</a></p>`;
   }
 }
