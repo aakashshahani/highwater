@@ -27,16 +27,20 @@ const ROLE: Record<string, string> = { 'in-sample': 'tuned on' };
 const role = (r: string) => ROLE[r] ?? r;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+const scroll = (label: string, table: string) => `<div class="scroll" tabindex="0" role="region" aria-label="${esc(label)}">${table}</div>`;
+const AVG = { tampa_bay_abs_peak_err: 'Tampa Bay, peak', tampa_bay_abs_low_err: 'Tampa Bay, lowest level', mean_abs_peak_err: 'All gauges, peak', mean_rmse: 'All gauges, RMSE' } as const;
+const AVG_KEYS = Object.keys(AVG) as (keyof typeof AVG)[];
+
 function averagesTable(s: Summary) {
   const rows = Object.entries(s.storms).map(([id, d]) => `
-    <tr><td>${NAMES[id] ?? id}</td><td>${esc(role(d.role))}</td><td class="n">${d.averages.gauges}</td>
-      ${(['tampa_bay_abs_peak_err', 'tampa_bay_abs_low_err', 'mean_abs_peak_err', 'mean_rmse'] as const).map((k) =>
-        `<td class="n">${m(d.averages[k])}${d.averages.no_surge ? `<div class="note">no surge: ${m(d.averages.no_surge[k])}</div>` : ''}</td>`).join('')}</tr>`).join('');
-  return `<div class="scroll"><table><thead><tr><th>Storm</th><th>Set</th><th class="n">Gauges</th><th class="n">Tampa Bay peak error</th>
-    <th class="n">Tampa Bay lowest-level error</th><th class="n">All gauges, peak error</th><th class="n">All gauges, RMSE</th></tr></thead>
+    <tr><td>${NAMES[id] ?? id}</td><td data-h="Set">${esc(role(d.role))}</td><td class="n" data-h="Gauges">${d.averages.gauges}</td>
+      ${AVG_KEYS.map((k) =>
+        `<td class="n" data-h="${AVG[k]}"><div>${m(d.averages[k])}${d.averages.no_surge ? `<div class="note">no surge: ${m(d.averages.no_surge[k])}</div>` : ''}</div></td>`).join('')}</tr>`).join('');
+  return `<div class="scroll stack"><table><thead><tr><th>Storm</th><th>Set</th><th class="n">Gauges</th>${AVG_KEYS.map((k) => `<th class="n">${AVG[k]}</th>`).join('')}</tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <p class="fine">Mean absolute errors. All runs from commit <code>${esc(s.commit)}</code>, clean, with the same settings
-      (<code>${esc(JSON.stringify(s.settings))}</code>).</p>`;
+    <p class="fine">Mean absolute errors, in metres. "No surge" is the error of a forecast that says nothing happens.</p>
+    <details><summary>Settings used for every run</summary><dl class="set"><dt>commit</dt><dd><code>${esc(s.commit)}</code></dd>${
+      Object.entries(s.settings).map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd><code>${esc(typeof v === 'string' ? v : JSON.stringify(v))}</code></dd>`).join('')}</dl></details>`;
 }
 
 /** Measured (dots) and modelled (line) surge at one gauge. */
@@ -52,8 +56,8 @@ function plot(g: GaugeRow) {
     .map(([t, v]) => `<circle cx="${x(t).toFixed(1)}" cy="${y(v).toFixed(1)}" r="0.9"/>`).join('');
   const ticks = [-2, -1, 0, 1, 2, 3, 4].filter((v) => v >= lo && v <= hi)
     .map((v) => `<line x1="${pad}" x2="${W - pad}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? 'rgba(232,238,246,0.28)' : 'rgba(232,238,246,0.08)'}"/>
-      <text x="${W - pad}" y="${y(v) - 2}" text-anchor="end" font-size="8" fill="#4b5666">${v} m</text>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
+      <text x="${W - pad}" y="${y(v) - 2}" text-anchor="end" font-size="11" fill="#a3afbe">${v} m</text>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img"
       aria-label="${esc(g.name)}: measured peak ${fx(g.peak_obs)} m, model ${fx(g.peak_model)} m">
     ${ticks}<g fill="#c9b98f">${dots}</g><path d="${line}" fill="none" stroke="#5ad7ff" stroke-width="1.4"/></svg>`;
 }
@@ -91,8 +95,8 @@ function markdown(src: string) {
       }
       i--;
       const [head, ...body] = rows;
-      out.push(`<div class="scroll"><table><thead><tr>${head.map((h, k) => `<th class="${k ? 'n' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${
-        body.map((r) => `<tr>${r.map((c, k) => `<td class="${k ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      out.push(scroll(`Grid comparison ${out.length}`, `<table><thead><tr>${head.map((h, k) => `<th class="${k ? 'n' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${
+        body.map((r) => `<tr>${r.map((c, k) => `<td class="${k ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`));
       continue;
     }
     if (l.trim()) out.push(`<p>${esc(l)}</p>`);
@@ -106,10 +110,10 @@ function render(p: Proof) {
   const helene = par.storms['helene-2024'].averages;
   const held = Object.entries(par.storms).filter(([k]) => k !== 'helene-2024').map(([, d]) => d.averages);
   const range = (f: (a: Averages) => number) => `${Math.min(...held.map(f)).toFixed(2)}-${Math.max(...held.map(f)).toFixed(2)} m`;
-  const parity = p.parity.map((r) => `<tr><td>${NAMES[r.storm] ?? r.storm}</td><td>${r.from ? `from the hour-${r.from} checkpoint` : 'from the start'}</td>
-    <td class="n">${r.compared.toLocaleString('en-US')}</td><td class="n">${(r.worstDiffM * 1000).toFixed(3)} mm</td><td class="n">${r.cellsOver1mm}</td></tr>`).join('');
+  const parity = p.parity.map((r) => `<tr><td>${NAMES[r.storm] ?? r.storm}</td><td data-h="Run">${r.from ? `from the hour-${r.from} checkpoint` : 'from the start'}</td>
+    <td class="n" data-h="Cells">${r.compared.toLocaleString('en-US')}</td><td class="n" data-h="Largest difference">${(r.worstDiffM * 1000).toFixed(3)} mm</td><td class="n" data-h="Cells over 1 mm">${r.cellsOver1mm}</td></tr>`).join('');
   root.innerHTML = `
-    <nav class="top"><a class="name" href="./">highwater</a><a href="./?story">The story</a></nav>
+    <nav class="top" aria-label="Pages"><a class="name" href="./">highwater</a><a href="./?story">The story</a></nav>
     <h1>How well it works</h1>
     <p class="lede">The model the site runs, checked against NOAA tide gauges in four hurricanes. Tuned on Helene, it
       matches Tampa Bay's peaks there to ${m(helene.tampa_bay_abs_peak_err)} on average; run once on three storms it was
@@ -139,8 +143,8 @@ function render(p: Proof) {
     <h2>Every gauge</h2>
     <div class="key"><span><i style="background:#c9b98f"></i>measured</span><span><i style="background:#5ad7ff"></i>model</span>
       <span>peak and lowest: measured / model, metres</span></div>
-    <div class="tabs" id="forcing"></div>
-    <div class="tabs" id="storm"></div>
+    <div class="tabs" role="group" aria-label="Winds" id="forcing"></div>
+    <div class="tabs" role="group" aria-label="Storm" id="storm"></div>
     <div id="gauges"></div>
     ${Object.keys(par.excluded).length ? `<p class="fine">Left out: ${Object.entries(par.excluded).map(([k, v]) => `${k}, ${esc(v)}`).join('; ')}.</p>` : ''}
 
@@ -150,7 +154,7 @@ function render(p: Proof) {
     <h2>Is the site the same model?</h2>
     <p>Each storm replayed in the site itself (live, as a visitor sees it) and compared with the checked run above,
       cell by cell, by its highest water over the whole storm.</p>
-    <div class="scroll"><table><thead><tr><th>Storm</th><th>Run</th><th class="n">Cells</th><th class="n">Largest difference</th><th class="n">Cells over 1 mm</th></tr></thead>
+    <div class="scroll stack"><table><thead><tr><th>Storm</th><th>Run</th><th class="n">Cells</th><th class="n">Largest difference</th><th class="n">Cells over 1 mm</th></tr></thead>
       <tbody>${parity}</tbody></table></div>
 
     <h2>What it does not model</h2>
@@ -164,12 +168,13 @@ function render(p: Proof) {
 
   const state = { forcing: 'parametric' as 'parametric' | 'hrrr', storm: 'helene-2024' };
   const tabs = (el: HTMLElement, items: [string, string][], key: 'forcing' | 'storm') => {
-    el.innerHTML = items.map(([id, label]) => `<button data-id="${id}" class="${state[key] === id ? 'on' : ''}">${label}</button>`).join('');
+    el.innerHTML = items.map(([id, label]) => `<button data-id="${id}" aria-pressed="${state[key] === id}" class="${state[key] === id ? 'on' : ''}">${label}</button>`).join('');
     el.onclick = (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
       (state as Record<string, string>)[key] = b.dataset.id!;
       draw();
+      (el.querySelector(`[data-id="${b.dataset.id}"]`) as HTMLElement).focus();   // draw() replaced the button
     };
   };
   const draw = () => {

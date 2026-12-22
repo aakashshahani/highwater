@@ -11,13 +11,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #03040a; --ink: #e8eef6; --body: #cdd6e2; --dim: #8a97a8; --faint: #4b5666; --accent: #5ad7ff; --measured: #c9b98f;
+      --bg: #03040a; --ink: #e8eef6; --body: #cdd6e2; --dim: #a3afbe; --faint: #8a97a8; --accent: #5ad7ff; --measured: #c9b98f;
       --line: rgba(232, 238, 246, 0.12); --panel: rgba(255, 255, 255, 0.025);
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif; }
     main { max-width: 1080px; margin: 0 auto; padding: 56px 24px 96px; }
     a { color: var(--accent); }
+    nav.top a { padding: 6px 0; }
     nav.top { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
     nav.top .name { font-weight: 600; color: var(--ink); text-decoration: none; }
     h1 { font-family: Newsreader, Georgia, serif; font-weight: 500; font-size: 48px; line-height: 1.08; margin: 48px 0 16px; letter-spacing: -0.015em; }
@@ -29,13 +30,17 @@
     code, .num { font-family: 'IBM Plex Mono', monospace; font-size: 0.92em; overflow-wrap: anywhere; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 12px 0; }
     th, td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-    th { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 500; }
+    th { font-size: 13px; color: var(--dim); font-weight: 500; vertical-align: bottom; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    details { margin: 12px 0; } summary { cursor: pointer; font-size: 14px; color: var(--dim); padding: 4px 0; }
+    dl.set { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; font-size: 13px; margin: 8px 0; } dl.set dt { color: var(--dim); } dl.set dd { margin: 0; }
     td.n, th.n { text-align: right; font-family: 'IBM Plex Mono', monospace; }
     td.n { white-space: nowrap; }
+    td .note { font-size: 12px; color: var(--dim); }
     .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .scroll table { min-width: 620px; }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 16px 0; }
-    .tabs button { font: inherit; font-size: 13px; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .tabs button { font: inherit; font-size: 14px; color: var(--body); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
     .tabs button.on { color: var(--bg); background: var(--ink); border-color: var(--ink); }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
     .gauge { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 10px; }
@@ -49,7 +54,13 @@
     .key { display: flex; gap: 18px; font-size: 13px; color: var(--dim); margin: 4px 0 12px; }
     .key i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
     .md table { margin-top: 4px; }
-    @media (max-width: 640px) { main { padding: 32px 16px 72px; } h1 { font-size: 34px; } h2 { font-size: 24px; } th, td { padding-right: 6px; } }
+    @media (max-width: 640px) { main { padding: 32px 16px 72px; } h1 { font-size: 34px; } h2 { font-size: 24px; } th, td { padding-right: 6px; }
+      /* each storm becomes a small block, so no number is off the side of the screen */
+      .stack table { min-width: 0; } .stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .stack tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
+      .stack td { display: flex; justify-content: space-between; gap: 16px; border: 0; padding: 3px 0; text-align: right; }
+      .stack td::before { content: attr(data-h); color: var(--dim); font-family: Inter, system-ui, sans-serif; text-align: left; }
+      .stack td:first-child { font-weight: 600; font-size: 16px; } .stack td:first-child::before { content: none; } }
   </style>
 </head>
 <body>
