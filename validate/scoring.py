@@ -31,6 +31,7 @@ class GaugeScore:
     low_time_err_h: float
     baseline: float
     n: int
+    rms_obs: float  # the RMSE of predicting no surge at all, for comparison with rmse
 
     @property
     def peak_err(self) -> float:
@@ -71,4 +72,5 @@ def score(observed: list, predicted: list, model_t: np.ndarray, model_eta: np.nd
         peak_time_err_h=float((r[i_pm, 0] - r[i_po, 0]) / 3600),
         low_time_err_h=float((r[i_lm, 0] - r[i_lo, 0]) / 3600),
         baseline=base, n=len(r),
+        rms_obs=float(np.sqrt(np.mean(obs ** 2))),
     )

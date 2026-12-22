@@ -34,6 +34,7 @@ def test_a_perfect_model_scores_zero_error_whatever_the_tide_and_datum():
     assert s.rmse < 1e-6
     assert s.peak_time_err_h == 0 and s.low_time_err_h == 0
     assert s.baseline == pytest.approx(0.37, abs=1e-6)
+    assert s.rms_obs == pytest.approx(np.sqrt(np.mean(SURGE ** 2)), abs=1e-3)  # what "no surge" would score
 
 
 def test_errors_have_the_right_sign_and_size():
