@@ -40,3 +40,10 @@ For one hour each of Irma and Eta the pressure-level file of the same analysis i
 three fields, and is used. Where both files exist (2017-09-09 18Z, 2020-11-12 12Z) their values are
 identical at every grid point. Hermine lacks 21 of its 79 hours and in 2016 the other file had
 no 10 m wind, so Hermine is run with the track's winds only. Nothing was filled in.
+
+## Result, 2026-12-22
+
+The control reproduced Helene exactly. All nine runs finished, on commit d63b838, and the model beats
+"no surge" on every average in both tables: `validate/out/summary_final.md` (the track's winds) and
+`validate/out/summary_final_hrrr.md`. Nothing was rerun. These storms are now seen: a later change to
+the physics can't be tested on them as unseen.
