@@ -10,21 +10,21 @@ export class Hud {
   constructor(root: HTMLElement) {
     root.innerHTML = `
       <header class="brand">
-        <div class="name">highwater</div>
-        <div class="sub">a hurricane's storm surge, computed live on your device</div>
-        <nav class="links"><a href="?story">The story</a><a href="?street=shore-acres">Street level</a><a href="?whatif=milton-2024&north=50">What if</a><a href="proof.html">How well it works</a></nav>
+        <h1 class="name">highwater</h1>
+        <div class="sub">A hurricane's storm surge, computed live on your device</div>
+        <nav class="links" aria-label="Pages"><a href="?story">The story</a><a href="?street=shore-acres">Street level</a><a href="?whatif=milton-2024&north=50">What if</a><a href="proof.html">How well it works</a></nav>
       </header>
       <div class="clock"><div class="storm" data-el="storm"></div><div class="when" data-el="when"></div>
         <div class="bar"><div data-el="progress"></div></div><div class="pace" data-el="pace"></div></div>
-      <div class="status" data-el="status">Starting</div>
-      <nav class="controls">
-        <div class="storms" data-el="storms"></div>
+      <div class="status" data-el="status" role="status">Starting</div>
+      <div class="controls" role="group" aria-label="Playback">
+        <div class="storms" data-el="storms" role="group" aria-label="Storm"></div>
         <div class="transport">
-          <button data-el="play" aria-label="Play or pause">Pause</button>
-          <div class="speeds" data-el="speeds"></div>
+          <button data-el="play">Pause</button>
+          <div class="speeds" data-el="speeds" role="group" aria-label="Speed, storm time per second"></div>
           <button class="restart" data-el="restart"></button>
         </div>
-      </nav>
+      </div>
       <div class="legend" data-el="legend"><div class="lt">Water on normally dry ground</div>
         <div class="sw"><span><i style="background:#4f9efa"></i>&lt;1 ft</span><span><i style="background:#fadb4c"></i>1–3 ft</span><span><i style="background:#ff8c29"></i>3–6 ft</span><span><i style="background:#ed3833"></i>&gt;6 ft</span></div>
         <div class="lt2">The bay brightens as the sea stands higher, and turns violet when the wind pushes it out. Gauge labels: the model's water level above normal.</div></div>
