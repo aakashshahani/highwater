@@ -96,5 +96,7 @@ NOAA National Hurricane Center best tracks; NOAA CO-OPS tide gauges; NOAA HRRR a
 NOAA NGS 2019 Tampa Bay topobathy lidar; USF 2022 bathymetric lidar; USGS Data Series 1031
 soundings; USGS 3DEP; NOAA ETOPO 2022; NDBC buoys; NASA Black Marble 2016 night lights.
 
+The code is under the MIT licence. The data belongs to the agencies above.
+
 Not a forecast. For hurricane decisions, follow the National Hurricane Center and your
 county's evacuation orders.
