@@ -5,7 +5,7 @@
 A hurricane storm-surge model that runs in the browser, on the visitor's own GPU (WebGPU).
 A hurricane's wind and low pressure push the Gulf of Mexico into Tampa Bay, computed live on
 two nested grids: the eastern Gulf at 2.5 km and Tampa Bay at 150 m. It is checked against
-NOAA tide gauges in four hurricanes, and the site replays exactly the model that was checked.
+NOAA tide gauges in nine storms, and the site replays exactly the model that was checked.
 
 ## How well it works
 
@@ -34,7 +34,29 @@ That error is in the storm's wind, not the solver: the wind built from the Hurri
 Center's track runs 11-40% below buoy measurements near the bay in those storms, and driven
 by NOAA's analysed HRRR winds instead, the same model's lowest-level errors fall to 0.35 m
 (Ian) and 0.11 m (Milton). Full tables: `validate/out/summary.md`, `summary_hrrr.md`.
-Five more storms (Irma, Eta, Michael, Hermine, Debby) are set aside, unrun, for a final test.
+
+### The final test: five more storms, each run once
+
+Five storms were set aside before any further work on the physics. Their windows, scoring and
+what would be reported were committed before any of their data was downloaded
+([the rules](validate/LOCKED_TEST_SET.md)), and nothing was changed after seeing the results:
+
+| Storm | Peak: model / no surge | Lowest level: model / no surge | Whole record (RMSE): model / no surge |
+|---|---|---|---|
+| Hermine 2016 | 0.16 / 0.79 | 0.07 / 0.10 | 0.15 / 0.24 |
+| Irma 2017 | 0.13 / 0.59 | 0.08 / 1.39 | 0.17 / 0.47 |
+| Michael 2018 | 0.14 / 0.54 | 0.06 / 0.10 | 0.14 / 0.30 |
+| Eta 2020 | 0.20 / 0.76 | 0.10 / 0.14 | 0.14 / 0.22 |
+| Debby 2024 | 0.11 / 0.99 | 0.06 / 0.10 | 0.14 / 0.30 |
+
+The model beats "no surge" on all three measures in all five. In Irma, which emptied Tampa Bay,
+the lowest levels are off by 0.08 m, so the error in Ian and Milton is not in every storm that
+drains the bay. The largest misses are outside Tampa Bay: in Irma, Cedar Key fell to -2.78 m and
+the model to -1.78 m, and Key West peaked at 0.95 m against 0.30 m; in Michael, Apalachicola
+peaked at 2.16 m against 1.66 m. In Hermine, Eta and Debby the model's Tampa Bay peaks are
+mostly too high, by up to 0.25 m. HRRR's winds do as well or better over the whole record but worse on
+the bay's peaks in Irma (0.41 m) and Debby (0.15 m); Hermine has no HRRR run because NOAA's archive lacks 21 of its hours. Every gauge:
+`validate/out/summary_final.md`, `summary_final_hrrr.md`.
 
 ## What it is made of
 
@@ -63,8 +85,8 @@ Five more storms (Irma, Eta, Michael, Hermine, Debby) are set aside, unrun, for 
 
 ## How it is checked
 
-- 38 GPU tests in headless Chrome (`engine/test`), run locally because they need a GPU; 52 Python
-  tests (`ref`, `data`, `validate`), of which CI runs 42 (the other 10 need the storm and gauge
+- 38 GPU tests in headless Chrome (`engine/test`), run locally because they need a GPU; 61 Python
+  tests (`ref`, `data`, `validate`), of which CI runs 46 (the other 15 need the storm and gauge
   downloads or a stored run); and 12 web unit tests (`web/test`), which CI runs.
 - Every validated run is stamped with its commit, settings and input hashes; the summary
   refuses unstamped, uncommitted or mixed runs, and rebuilding it from the committed runs and

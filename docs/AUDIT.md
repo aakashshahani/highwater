@@ -66,7 +66,7 @@ named. Open items are listed as open, never left out.
 - [x] Python and TypeScript scoring agree on every gauge of every storm (`test_python_scoring_agrees_with_what_the_gpu_runs_printed`; median definition fixed 2026-12-18)
 - [x] Repeatability: three Helene runs are bit-for-bit identical (series, max-surface field, step counts)
 - [x] Tuning on Helene only; held-out storms run once; rule changes disclosed with the earlier run kept
-- [x] A fresh test set locked before further physics changes (`validate/LOCKED_TEST_SET.md`)
+- [x] A fresh test set locked before further physics changes (`validate/LOCKED_TEST_SET.md`), then run once on 2026-12-22 by rules committed before the download; Helene reproduced exactly first
 - [ ] **Blocked:** high-water marks. USGS STN (stn.wim.usgs.gov, apps.usgs.gov/stnweb) answers 403 "Access forbidden" to scripts and to a real browser (checked 2026-12-18); no other official copy of the Helene marks found. Retry later
 - [x] Over-land wind: in HRRR mode the weather model already slows wind over land; the parametric storm does not (stated as a limit of what-if runs)
 - [ ] Initial water level from the observed pre-storm level for inundation runs
