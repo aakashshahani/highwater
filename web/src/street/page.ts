@@ -79,7 +79,7 @@ export async function streetMain(placeId: string) {
     // phones run the 10 m street grid (an eighth of the work), computers the 5 m one
     const gridId = `${placeId}${lite ? '-10m' : ''}`;
     el('cells').textContent = lite ? '10 m' : '5 m';
-    const { device } = await gpu();
+    const { device } = await gpu(status);
     status('Loading the Gulf, Tampa Bay and the street');
     const [shelf, bay, street, features, storm] = await Promise.all([
       loadGrid('shelf'), loadGrid('bay'), loadGrid(`street_${gridId}`),

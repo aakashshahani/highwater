@@ -18,12 +18,19 @@ export const MANNING = 0.022;
 export const RAMP_S = 12 * 3600;
 export const NEST_LEAD_S = 120;     // = the nesting sample interval of the validated runs (engine/scripts/hindcast.ts CHUNK)
 
-export async function gpu(): Promise<{ device: GPUDevice; name: string }> {
+/** onLost: told when the browser takes the GPU away (a driver reset, sleep, too much memory),
+ *  after which nothing on the page can compute or draw. */
+export async function gpu(onLost: (message: string) => void): Promise<{ device: GPUDevice; name: string }> {
   if (!navigator.gpu) throw new Error('This browser has no WebGPU. Chrome, Edge or Safari 26 and later have it.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('No GPU adapter available.');
   const device = await adapter.requestDevice();
   device.addEventListener('uncapturederror', (e) => console.error('WebGPU:', (e as GPUUncapturedErrorEvent).error.message));
+  device.lost.then((info) => {
+    if (info.reason === 'destroyed') return;   // our own doing
+    console.error('WebGPU device lost:', info.message);
+    onLost('The browser reset the GPU, so the model has stopped. Reload the page to start again.');
+  });
   const i = adapter.info;
   // vendor, family and model, each once (Safari reports "apple" for all three)
   const words = [i?.vendor, i?.architecture, i?.description].filter(Boolean).join(' ').split(/\s+/).filter(Boolean);

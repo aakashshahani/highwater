@@ -36,7 +36,7 @@ const STORY_JUMPS: Record<string, number[]> = { 'helene-2024': [40, 47, 49] };
 async function main() {
   const hud = new Hud(document.getElementById('hud')!);
   try {
-    const { device, name: gpuName } = await gpu();
+    const { device, name: gpuName } = await gpu((message) => hud.error(message));
     hud.status('Loading the Gulf and Tampa Bay');
     const [shelf, bay] = await Promise.all([loadGrid('shelf'), loadGrid('bay')]);
     const canvas = document.getElementById('view') as HTMLCanvasElement;
