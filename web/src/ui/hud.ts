@@ -22,7 +22,7 @@ export class Hud {
         <div class="transport">
           <button data-el="play">Pause</button>
           <div class="speeds" data-el="speeds" role="group" aria-label="Speed, storm time per second"></div>
-          <button class="restart" data-el="restart"></button>
+          <button class="restart" data-el="restart">From the start</button>
         </div>
       </div>
       <div class="legend" data-el="legend"><div class="lt">Water on normally dry ground</div>
