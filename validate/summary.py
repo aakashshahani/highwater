@@ -4,7 +4,11 @@ For each gauge: peak surge measured and modelled, peak timing error, the lowest
 level (the sea pulled out of Tampa Bay in Ian and Milton), and RMSE over the run.
 Helene is in-sample (the drag ceiling was chosen on it); the others are held out.
 
-    python validate/summary.py   # prints markdown, writes validate/out/summary.json
+Each average sits next to what "no surge at all" would score at the same gauges. A small
+error means little where there was little surge to predict.
+
+    python validate/summary.py [hrrr]           # prints markdown, writes validate/out/summary.json
+    python validate/summary.py [hrrr] --check   # prints only
 """
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from validate.gauges import load_gauges  # noqa: E402
 from validate.scoring import epoch, score  # noqa: E402
 
 OUT = ROOT / "validate" / "out"
@@ -40,7 +45,7 @@ def run_path(storm: str) -> Path:
 
 def score_storm(storm: str):
     run = json.loads(run_path(storm).read_text())
-    gauges = {g["id"]: g for g in json.loads((ROOT / "data/out/gauges" / f"{storm}.json").read_text())["stations"]}
+    gauges = load_gauges(storm)
     t0 = epoch(START[storm] + ":00Z")
     times = np.array(run["times"])
     rows = []
@@ -56,7 +61,7 @@ def score_storm(storm: str):
             "id": gid, "name": r["name"], "grid": r["grid"], "tampa_bay": gid in TAMPA_BAY,
             "peak_obs": s.peak_obs, "peak_model": s.peak_model, "peak_err": s.peak_err,
             "peak_time_err_h": s.peak_time_err_h, "low_obs": s.low_obs, "low_model": s.low_model,
-            "low_time_err_h": s.low_time_err_h, "rmse": s.rmse, "probe_km": r.get("probe_km"),
+            "low_time_err_h": s.low_time_err_h, "rmse": s.rmse, "rmse_no_surge": s.rms_obs, "probe_km": r.get("probe_km"),
         })
     return rows
 
@@ -79,11 +84,13 @@ def check_stamps(storms):
     return next(iter(stamps.values())) if stamps else None
 
 
-def main():
+def main(write: bool = True):
     doc = {}
     present = [s for s in STORMS if run_path(s).exists()]
     stamp = check_stamps(present)
     print(f"All runs from commit {stamp[0]} with settings {stamp[1]}" if stamp else "No runs")
+    print()
+    print('Each cell: model error / error of predicting no surge at all ("no surge").')
     print()
     print("| Storm | Set | Gauges | Mean abs peak error | Tampa Bay abs peak error | Tampa Bay abs lowest-level error | Mean RMSE |")
     print("|---|---|---|---|---|---|---|")
@@ -97,9 +104,17 @@ def main():
         tb = [abs(r["peak_err"]) for r in counted if r["tampa_bay"]]
         tl = [abs(r["low_model"] - r["low_obs"]) for r in counted if r["tampa_bay"]]
         rm = np.mean([r["rmse"] for r in counted])
-        print(f"| {storm} | {role} | {len(counted)} | {pe:.2f} m | {np.mean(tb):.2f} m | {np.mean(tl):.2f} m | {rm:.2f} m |")
+        # the same four errors for a forecast of zero everywhere
+        pe0 = np.mean([abs(r["peak_obs"]) for r in counted])
+        tb0 = np.mean([abs(r["peak_obs"]) for r in counted if r["tampa_bay"]])
+        tl0 = np.mean([abs(r["low_obs"]) for r in counted if r["tampa_bay"]])
+        rm0 = np.mean([r["rmse_no_surge"] for r in counted])
+        print(f"| {storm} | {role} | {len(counted)} | {pe:.2f} / {pe0:.2f} m | {np.mean(tb):.2f} / {tb0:.2f} m | "
+              f"{np.mean(tl):.2f} / {tl0:.2f} m | {rm:.2f} / {rm0:.2f} m |")
         doc[storm]["averages"] = {"gauges": len(counted), "mean_abs_peak_err": float(pe), "tampa_bay_abs_peak_err": float(np.mean(tb)),
-                                  "tampa_bay_abs_low_err": float(np.mean(tl)), "mean_rmse": float(rm)}
+                                  "tampa_bay_abs_low_err": float(np.mean(tl)), "mean_rmse": float(rm),
+                                  "no_surge": {"mean_abs_peak_err": float(pe0), "tampa_bay_abs_peak_err": float(tb0),
+                                               "tampa_bay_abs_low_err": float(tl0), "mean_rmse": float(rm0)}}
     print()
     for storm, d in doc.items():
         print(f"### {storm} ({d['role']})")
@@ -113,13 +128,14 @@ def main():
     print("Not averaged: " + "; ".join(UNRESOLVED.values()))
     head = {"commit": stamp[0], "settings": json.loads(stamp[1])} if stamp else {}
     doc = {**head, "excluded": EXCLUDE, "unresolved": UNRESOLVED, "storms": doc}
-    (OUT / f"summary{TAG}.json").write_text(json.dumps(doc, indent=1))
+    if write:
+        (OUT / f"summary{TAG}.json").write_text(json.dumps(doc, indent=1))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "hrrr":
+    if "hrrr" in sys.argv[1:]:
         TAG = "_hrrr"
         # every storm was seen before with parametric winds; HRRR's drag ceiling was chosen on Helene only
         STORMS = {"helene-2024": "in-sample", "milton-2024": "not tuned on (seen before)",
                   "ian-2022": "not tuned on (seen before)", "idalia-2023": "not tuned on (seen before)"}
-    main()
+    main(write="--check" not in sys.argv)

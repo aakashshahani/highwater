@@ -1,11 +1,13 @@
 All runs from commit f546014 with settings {"cd_cap": 0.002, "cfl": 0.45, "child": "bay", "chunk_s": 120, "drag_law": "garratt_cap", "forcing": "parametric", "manning": 0.022, "min_gauge_depth_m": 3, "parent": "shelf", "quant_s": 300, "ramp_s": 43200}
 
+Each cell: model error / error of predicting no surge at all ("no surge").
+
 | Storm | Set | Gauges | Mean abs peak error | Tampa Bay abs peak error | Tampa Bay abs lowest-level error | Mean RMSE |
 |---|---|---|---|---|---|---|
-| helene-2024 | in-sample | 11 | 0.09 m | 0.03 m | 0.04 m | 0.13 m |
-| milton-2024 | held out | 11 | 0.12 m | 0.22 m | 0.41 m | 0.18 m |
-| ian-2022 | held out | 10 | 0.05 m | 0.03 m | 0.47 m | 0.23 m |
-| idalia-2023 | held out | 10 | 0.13 m | 0.09 m | 0.12 m | 0.10 m |
+| helene-2024 | in-sample | 11 | 0.09 / 1.25 m | 0.03 / 1.81 m | 0.04 / 0.08 m | 0.13 / 0.46 m |
+| milton-2024 | held out | 11 | 0.12 / 0.26 m | 0.22 / 0.22 m | 0.41 / 0.76 m | 0.18 / 0.21 m |
+| ian-2022 | held out | 10 | 0.05 / 0.09 m | 0.03 / 0.04 m | 0.47 / 1.85 m | 0.23 / 0.57 m |
+| idalia-2023 | held out | 10 | 0.13 / 0.88 m | 0.09 / 1.21 m | 0.12 / 0.15 m | 0.10 / 0.30 m |
 
 ### helene-2024 (in-sample)
 | Gauge | Peak measured | Peak model | Timing (h) | Lowest measured | Lowest model | RMSE |
