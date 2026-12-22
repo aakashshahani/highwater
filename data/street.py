@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 
 import numpy as np
 import rasterio
@@ -164,14 +163,16 @@ def main(place: str) -> None:
         z_ground[jj, ii] = f(np.column_stack([y0 + (jj + 0.5) * DX, x0 + (ii + 0.5) * DX]))
     blds = buildings(place, x0, y0, nx, ny)
     # rasterize: rows south to north, so flip a north-up raster
-    shapes = [({"type": "Polygon", "coordinates": [[(x0 + a, y0 + b) for a, b in ring]]}, k + 1) for k, (ring, _, _) in enumerate(blds)]
+    shapes = [({"type": "Polygon", "coordinates": [[(x0 + a, y0 + b) for a, b in ring]]}, k + 1)
+              for k, (ring, _, _) in enumerate(blds)]
     ids = rasterize(shapes, out_shape=(ny, nx), transform=from_origin(x0, y0 + ny * DX, DX, DX), fill=0, dtype="int32")[::-1]
     heights = np.array([0.0] + [h for _, h, _ in blds])
     block = ids > 0
     z = np.where(block, z_ground + np.maximum(heights[ids], 3.0), z_ground)
     X, Y = np.meshgrid(x0 + (np.arange(nx) + 0.5) * DX, y0 + (np.arange(ny) + 0.5) * DX)
     lon, lat = Transformer.from_crs(UTM17, "EPSG:4326", always_xy=True).transform(X, Y)
-    meta = {"name": f"street_{place}{SUFFIX}", "crs": "EPSG:26917", "datum": "NAVD88", "x0": x0, "y0": y0, "dx": DX, "nx": nx, "ny": ny,
+    meta = {"name": f"street_{place}{SUFFIX}", "crs": "EPSG:26917", "datum": "NAVD88", "x0": x0, "y0": y0,
+            "dx": DX, "nx": nx, "ny": ny,
             "parent": "bay", "parent_cell": parent_cell, "lidar_gaps_filled": holes, "buildings": len(blds),
             "heights_estimated": int(sum(e for _, _, e in blds)),
             "sources": ["NOAA NGS 2019 Tampa Bay topobathy lidar (1 m)", "OpenStreetMap buildings (ODbL)"]}

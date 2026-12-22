@@ -32,17 +32,19 @@ def main(path: str) -> None:
     depth = np.where(land, np.maximum(eta_max - ground, 0.0), np.nan)
     wet = land & (depth > 0.05)
     t = np.array(r["times"]) / 3600
-    print(f"{r['storm']} {r['place']}: street run from hour {r['startT'] / 3600:.0f}, {r['steps']} steps, commit {r['stamp']['commit']}"
-          f"{' DIRTY' if r['stamp']['dirty'] else ''}")
+    print(f"{r['storm']} {r['place']}: street run from hour {r['startT'] / 3600:.0f}, {r['steps']} steps, "
+          f"commit {r['stamp']['commit']}{' DIRTY' if r['stamp']['dirty'] else ''}")
     print(f"  land cells (no building) flooded over 5 cm: {wet.sum() / land.sum():.0%} of {land.sum()};"
-          f" depth over flooded land: median {np.nanmedian(depth[wet]):.2f} m, 90th pct {np.nanpercentile(depth[wet], 90):.2f} m, max {np.nanmax(depth[wet]):.2f} m")
+          f" depth over flooded land: median {np.nanmedian(depth[wet]):.2f} m, "
+          f"90th pct {np.nanpercentile(depth[wet], 90):.2f} m, max {np.nanmax(depth[wet]):.2f} m")
     for ft, m in [(1, 0.3), (3, 0.91), (6, 1.83)]:
         print(f"    deeper than {ft} ft: {(depth[wet] > m).mean():.0%} of flooded land")
     for p, s, b in zip(r["probes"], r["series"], r["bay"], strict=True):
         s, b = np.array(s), np.array(b)
         line = f"  {p['name']:12s} (ground {p['ground']:5.2f}): highest {s.max():5.2f} m at hour {t[s.argmax()]:.1f}"
         if p["name"] == "open water":
-            line += f" | bay cell over it: highest {b.max():5.2f}; largest difference {np.abs(s - b).max():.3f} m, mean {np.mean(s - b):+.3f}"
+            line += (f" | bay cell over it: highest {b.max():5.2f}; "
+                     f"largest difference {np.abs(s - b).max():.3f} m, mean {np.mean(s - b):+.3f}")
         print(line)
 
     import matplotlib
