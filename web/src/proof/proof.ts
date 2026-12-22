@@ -8,7 +8,9 @@ interface GaugeRow {
   low_obs: number; low_model: number; rmse: number; probe_km: number;
   series: { model: [number, number][]; measured: [number, number][] };
 }
-interface Averages { gauges: number; mean_abs_peak_err: number; tampa_bay_abs_peak_err: number; tampa_bay_abs_low_err: number; mean_rmse: number }
+interface Errors { mean_abs_peak_err: number; tampa_bay_abs_peak_err: number; tampa_bay_abs_low_err: number; mean_rmse: number }
+/** no_surge: the same errors for a forecast of zero everywhere (absent in data packed before it was added) */
+interface Averages extends Errors { gauges: number; no_surge?: Errors }
 interface Summary {
   commit: string; settings: Record<string, unknown>;
   excluded: Record<string, string>; unresolved: Record<string, string>;
@@ -28,8 +30,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 function averagesTable(s: Summary) {
   const rows = Object.entries(s.storms).map(([id, d]) => `
     <tr><td>${NAMES[id] ?? id}</td><td>${esc(role(d.role))}</td><td class="n">${d.averages.gauges}</td>
-      <td class="n">${m(d.averages.tampa_bay_abs_peak_err)}</td><td class="n">${m(d.averages.tampa_bay_abs_low_err)}</td>
-      <td class="n">${m(d.averages.mean_abs_peak_err)}</td><td class="n">${m(d.averages.mean_rmse)}</td></tr>`).join('');
+      ${(['tampa_bay_abs_peak_err', 'tampa_bay_abs_low_err', 'mean_abs_peak_err', 'mean_rmse'] as const).map((k) =>
+        `<td class="n">${m(d.averages[k])}${d.averages.no_surge ? `<div class="note">no surge: ${m(d.averages.no_surge[k])}</div>` : ''}</td>`).join('')}</tr>`).join('');
   return `<div class="scroll"><table><thead><tr><th>Storm</th><th>Set</th><th class="n">Gauges</th><th class="n">Tampa Bay peak error</th>
     <th class="n">Tampa Bay lowest-level error</th><th class="n">All gauges, peak error</th><th class="n">All gauges, RMSE</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
