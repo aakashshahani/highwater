@@ -11,6 +11,9 @@ export interface GaugeMark {
   note?: string;    // e.g. that the grid does not resolve this gauge
 }
 
+/** The pinned cell: its middle and size, and the height its ground is drawn at. */
+export interface PinMark { x: number; y: number; z: number; size: number }
+
 export class Overlay {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -21,7 +24,7 @@ export class Overlay {
   }
 
   /** drawEye false: the GPU draws the eye (render/eye.ts), in step with the wind field. */
-  draw(viewProj: Mat4, track: TrackPoint[], t: number, gauges: GaugeMark[], distance: number, drawEye = true) {
+  draw(viewProj: Mat4, track: TrackPoint[], t: number, gauges: GaugeMark[], distance: number, drawEye = true, pin?: PinMark | null) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (this.canvas.width !== Math.floor(w * dpr)) { this.canvas.width = Math.floor(w * dpr); this.canvas.height = Math.floor(h * dpr); }
@@ -62,6 +65,37 @@ export class Overlay {
         c.beginPath();
         c.arc(s[0], s[1], 1.8, 0, Math.PI * 2);
         c.fillStyle = '#fff';
+        c.fill();
+      }
+    }
+
+    if (pin) {
+      const mark = (x: number, y: number) => project(viewProj, [x, y, pin.z], w, h);
+      const s = mark(pin.x, pin.y);
+      if (s) {
+        // close in, the square the numbers stand for
+        const r = pin.size / 2;
+        const corners = [[-r, -r], [r, -r], [r, r], [-r, r]].map(([a, b]) => mark(pin.x + a, pin.y + b));
+        if (corners.every((p) => p) && Math.hypot(corners[0]![0] - corners[2]![0], corners[0]![1] - corners[2]![1]) > 14) {
+          c.beginPath();
+          corners.forEach((p, k) => (k ? c.lineTo(p![0], p![1]) : c.moveTo(p![0], p![1])));
+          c.closePath();
+          c.strokeStyle = '#fff';
+          c.lineWidth = 1.5;
+          c.stroke();
+        }
+        c.beginPath();
+        c.moveTo(s[0], s[1]);
+        c.arc(s[0], s[1] - 18, 8, Math.PI * 0.8, Math.PI * 2.2);
+        c.closePath();
+        c.fillStyle = '#fff';
+        c.strokeStyle = '#03040a';
+        c.lineWidth = 1.5;
+        c.fill();
+        c.stroke();
+        c.beginPath();
+        c.arc(s[0], s[1] - 18, 3, 0, Math.PI * 2);
+        c.fillStyle = '#03040a';
         c.fill();
       }
     }

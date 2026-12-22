@@ -9,12 +9,14 @@ import { WindStreaks } from './render/wind';
 import { EyeMarker } from './render/eye';
 import { type Checkpoint, type Grid, loadCheckpoint, loadGrid, loadJSON } from './data';
 import { Hud } from './ui/hud';
-import { type GaugeMark, Overlay, type TrackPoint } from './ui/overlay';
+import { type GaugeMark, Overlay, type PinMark, type TrackPoint } from './ui/overlay';
 import { toUTM17 } from './geo';
 import { chapters, Story, type StoryData } from './story/story';
 import { WhatIfPanel, type WhatIfGauge } from './whatif/panel';
 import { shiftStorm } from './whatif/shift';
 import { Lab } from './ui/lab';
+import { type Pin, PinPanel } from './pin/panel';
+import { cellAt, parsePlace, pick } from './pin/place';
 import { clockText, trackAt } from './story/track';
 
 // The scene is a styled night at every hour of the storm, so its moon is a fixed one (low in
@@ -159,6 +161,37 @@ async function main() {
     await describe(storm);
     hud.ready(Object.entries(STORMS).map(([k, v]) => ({ id: k, name: v.name })), id);
 
+    let panel: WhatIfPanel | null = null;
+    // the pin: one cell of the bay grid, its water read live (not in the story, where the page scrolls)
+    const pinPanel = storyMode ? null : new PinPanel(document.getElementById('pin')!);
+    let pinMark: (PinMark & { ground: number }) | null = null;
+    let pinReading = false;
+    let pinAt = 0;
+    const pinQuery = () => { const c = pinPanel?.cell ?? -1; return c < 0 ? '' : `&pin=${bay.lat[c].toFixed(5)},${bay.lon[c].toFixed(5)}`; };
+    const showPinInAddress = () => {
+      const p = new URLSearchParams(location.search);
+      p.delete('pin');
+      history.replaceState(null, '', `?${p}${pinQuery()}`.replace('?&', '?'));
+      if (panel) panel.keep = pinQuery();
+    };
+    /** Pin the cell at a point (metres, UTM 17N); says why not when it can't. */
+    const placePin = (east: number, north: number): string | null => {
+      const cell = cellAt(bay, east, north);
+      if (cell < 0) return 'That is outside the Tampa Bay grid, the only part fine enough to give a depth.';
+      const pin: Pin = { cell, lat: bay.lat[cell], lon: bay.lon[cell], ground: bay.z[cell] };
+      pinPanel!.set(pin, run.epoch0, realMax?.[cell]);
+      pinMark = { x: bay.x0 - cx + ((cell % bay.nx) + 0.5) * bay.dx, y: bay.y0 - cy + (Math.floor(cell / bay.nx) + 0.5) * bay.dx, z: 0, size: bay.dx, ground: Math.max(0, pin.ground) };
+      pinAt = 0;
+      showPinInAddress();
+      return null;
+    };
+    /** Bring the pin into view, close enough to see its surroundings. */
+    const flyToPin = () => { if (pinMark) camera.flyTo({ x: pinMark.x, y: pinMark.y, distance: Math.min(camera.state.distance, 30_000) }); };
+    if (pinPanel) {
+      pinPanel.onPlace = (lat, lon) => { const no = placePin(...toUTM17(lat, lon)); if (!no) flyToPin(); return no; };
+      pinPanel.onClear = () => { pinMark = null; showPinInAddress(); };
+    }
+
     let playing = true;
     // opening at the moment: half an hour a second, so the surge takes a few seconds to come in
     let speed = Number(params.get('speed') ?? (checkpoint && !storyMode ? 1800 : 3600));  // simulated seconds per real second
@@ -194,6 +227,7 @@ async function main() {
       const cp = fromStart ? undefined : await loadSaved(id, STORM_MOMENT[id]);
       run = await Run.start(device, shelf, bay, storm, id, cp);
       attach();
+      pinPanel?.restart(run.epoch0);
       await describe(storm);
       target = cp?.t ?? 0;
       simT = target;
@@ -204,7 +238,7 @@ async function main() {
       playing = true;
       hud.setPlaying(true);
       hud.status('');
-      history.replaceState(null, '', `?storm=${id}${fromStart ? '&from=0' : ''}`);
+      history.replaceState(null, '', `?storm=${id}${fromStart ? '&from=0' : ''}${pinQuery()}`);
       await device.queue.onSubmittedWorkDone();
       old.destroy();
     };
@@ -304,7 +338,6 @@ async function main() {
       return { t: L.simT, model: models.get(sid) ?? new Map<string, number>(), track: trackAt(L.storm, L.run.epoch0 + L.simT) };
     };
 
-    let panel: WhatIfPanel | null = null;
     let whatIfDone = false;
     let whatIfReading = false;
     let whatIfShown = 0;
@@ -320,7 +353,24 @@ async function main() {
       camera.flyTo(portrait(VIEWS.bay));
     }
 
+    // ?pin=<latitude>,<longitude>: a shared pin
+    if (pinPanel && params.has('pin')) {
+      const place = parsePlace(params.get('pin')!);
+      const no = place ? placePin(...toUTM17(...place)) : "This link's pin is not a latitude and longitude.";
+      if (no) pinPanel.error(no); else if (cam.length !== 5) flyToPin();
+    }
+
     const lab = new Lab(gpuName, params.has('lab'));
+    let lastView: { viewProj: Float32Array; scale: number } | null = null;
+    if (pinPanel) camera.onClick = (px, py) => {
+      if (!lastView) return;
+      const { viewProj, scale } = lastView;
+      const p = pick(viewProj, px, py, canvas.clientWidth, canvas.clientHeight, (x, y) => {
+        const k = cellAt(bay, x + cx, y + cy);
+        return k < 0 ? 0 : Math.max(0, bay.z[k]) * scale;
+      });
+      if (p) pinPanel.error(placePin(p[0] + cx, p[1] + cy) ?? '');
+    };
     const loop = (now: number) => {
       const dtReal = Math.min((now - last) / 1000, 0.1);
       lab.frame((now - last) / 1000);
@@ -388,6 +438,15 @@ async function main() {
           });
         }).catch((e) => console.error(e)).finally(() => { levelReading = false; });
       }
+      // the pinned cell's water now and its record since the storm began
+      if (pinPanel && pinPanel.cell >= 0 && !pinReading && now - pinAt > 200) {
+        pinReading = true;
+        pinAt = now;
+        const r = run, t = simT, cell = pinPanel.cell;
+        Promise.all([r.bay.readCells([cell]), r.bay.readCellStats(cell)]).then(([v, s]) => {
+          if (r === run && cell === pinPanel.cell) pinPanel.record(t, v[0], s, t >= r.duration - 1);
+        }).catch((e) => console.error(e)).finally(() => { pinReading = false; });
+      }
       // never ask for more than the GPU can deliver: keep within half a second of play
       target = Math.min(target, simT + speed * 0.5);
       const enc = device.createCommandEncoder();
@@ -396,7 +455,8 @@ async function main() {
       const view = camera.update(dtReal);
       const proj = perspective(0.75, renderer.aspect, view.distance * 0.02, view.distance * 30);
       const viewProj = multiply(proj, view.matrix);
-      overlay.draw(viewProj, track, target, gauges, view.distance, false);
+      overlay.draw(viewProj, track, target, gauges, view.distance, false, pinMark && { ...pinMark, z: pinMark.ground * view.verticalScale });
+      lastView = { viewProj, scale: view.verticalScale };
       eye?.update(viewProj, canvas.clientWidth * Math.min(window.devicePixelRatio || 1, renderer.maxDpr), canvas.clientHeight * Math.min(window.devicePixelRatio || 1, renderer.maxDpr));
       wind?.update(enc, viewProj, view.distance / 5000, view.distance * 0.0005);
       renderer.render({

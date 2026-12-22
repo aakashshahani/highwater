@@ -10,6 +10,9 @@ export class Camera {
   private canvas: HTMLCanvasElement;
   private pointers = new Map<number, { x: number; y: number }>();
   private mode: 'pan' | 'orbit' = 'pan';
+  private press: { x: number; y: number; at: number } | null = null;
+  /** A click or tap that was not a drag, in page pixels. */
+  onClick = (_x: number, _y: number) => {};
 
   constructor(canvas: HTMLCanvasElement, start: CameraState) {
     this.canvas = canvas;
@@ -17,8 +20,12 @@ export class Camera {
     this.now = { ...start };
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
-    const up = (e: PointerEvent) => this.pointers.delete(e.pointerId);
-    canvas.addEventListener('pointerup', up);
+    const up = (e: PointerEvent) => { this.pointers.delete(e.pointerId); this.press = null; };
+    canvas.addEventListener('pointerup', (e) => {
+      const p = this.press;
+      up(e);
+      if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6 && e.timeStamp - p.at < 500) this.onClick(e.clientX, e.clientY);
+    });
     canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -43,6 +50,8 @@ export class Camera {
   private down(e: PointerEvent) {
     this.canvas.setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // a second finger, or another button, is a pinch or a turn, not a click
+    this.press = this.pointers.size === 1 && e.button === 0 && !e.shiftKey ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
     this.mode = e.button === 2 || e.shiftKey ? 'orbit' : 'pan';
   }
 

@@ -60,6 +60,31 @@
       .street-hud .readout .depth { font-size: 22px; }
       .controls.street { bottom: 104px; }
     }
+    /* the pin (src/pin): a line of help, or the pinned cell's water */
+    #pin { position: fixed; right: 24px; top: 104px; width: 300px; padding: 12px 16px; border-radius: 12px; background: rgba(6, 9, 16, 0.84); border: 1px solid var(--line);
+      font-size: 12px; line-height: 1.5; color: var(--dim); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); z-index: 3; }
+    #pin:empty { display: none; }
+    #pin [hidden] { display: none; }
+    #pin .pin-hint { color: var(--ink); }
+    #pin .pin-top { display: flex; justify-content: space-between; align-items: center; font-family: 'IBM Plex Mono', monospace; }
+    #pin button { border: 1px solid var(--line); padding: 4px 10px; color: var(--ink); }
+    #pin .pin-now { font-family: 'IBM Plex Mono', monospace; font-size: 20px; font-weight: 500; color: var(--ink); margin-top: 6px; }
+    #pin svg { display: block; width: 100%; height: 74px; margin-top: 10px; touch-action: none; }
+    #pin .pin-axis { min-height: 18px; }
+    #pin .pin-peak { color: var(--ink); margin-top: 6px; }
+    #pin .pin-fine { font-size: 11px; margin: 8px 0; }
+    #pin .pin-form { display: flex; gap: 6px; margin-top: 8px; }
+    #pin input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+    #pin input::placeholder { color: var(--dim); }
+    #pin .pin-error { color: #ff9b8a; }
+    #pin .pin-error:not(:empty) { margin-top: 6px; }
+    @media (max-width: 640px) {
+      #pin { left: 16px; right: 16px; width: auto; top: 124px; padding: 8px 12px; }
+      #pin:not(.open) .pin-form, #pin svg, #pin .pin-axis { display: none; }
+      #pin.open .pin-form { display: none; }
+      .legend { top: 172px !important; }
+      body:has(#pin.open) .legend { display: none; }
+    }
     button { font: inherit; font-size: 12.5px; color: var(--dim); background: transparent; border: 0; border-radius: 999px; padding: 7px 12px; cursor: pointer; }
     button:hover { color: var(--ink); }
     button.on { color: var(--bg); background: var(--ink); }
@@ -126,6 +151,7 @@
   <canvas id="overlay"></canvas>
   <div id="story"></div>
   <div id="hud"></div>
+  <aside id="pin" aria-label="Water depth at a place"></aside>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

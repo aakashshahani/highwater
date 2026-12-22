@@ -7,6 +7,7 @@
 import { type StormAsset } from '../../../engine/src/storm';
 import { type Grid, loadCheckpoint, loadGrid, loadJSON } from '../data';
 import { multiply, perspective } from '../render/math';
+import { feet } from '../pin/place';
 import { gpu, Run, STORMS } from '../run';
 import { dateText } from '../ui/hud';
 import { StreetCamera } from './camera';
@@ -31,8 +32,6 @@ const PLACES: Record<string, Place> = {
   },
 };
 
-const FT = 0.3048;
-
 /** The sun's height above the horizon (degrees) at a place and moment (NOAA's simplified
  * solar position, good to a fraction of a degree). */
 export function sunElevation(epochSeconds: number, lat: number, lon: number): number {
@@ -48,10 +47,6 @@ export function sunElevation(epochSeconds: number, lat: number, lon: number): nu
   const ha = (gmst * 15 + lon) * rad - ra;
   return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha)) / rad;
 }
-const feet = (m: number) => {
-  const inches = Math.round(m / FT * 12);
-  return inches < 12 ? `${inches} in` : `${Math.floor(inches / 12)} ft ${inches % 12} in`;
-};
 
 export async function streetMain(placeId: string) {
   const root = document.getElementById('hud')!;
