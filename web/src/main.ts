@@ -298,7 +298,7 @@ async function main() {
       story = new Story(document.getElementById('story')!, chapters(storyData.get('helene-2024')!, storyData.get('milton-2024')!, at), `
         <h2>That was Helene and Milton, computed on your device</h2>
         <p>Every frame came from the model running here: the same code and settings that were checked
-          against tide gauges in four hurricanes.</p>
+          against tide gauges in nine storms.</p>
         <p><a class="button" href="?storm=helene-2024">Explore the storms</a> &nbsp; <a href="?whatif=milton-2024&north=50">Move Milton</a>
           &nbsp; <a href="proof.html">How well it works</a></p>`);
       speed = 21600;   // in the story the scroll sets the pace; the model runs as fast as it can

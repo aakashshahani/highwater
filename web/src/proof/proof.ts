@@ -115,11 +115,11 @@ function render(p: Proof) {
   root.innerHTML = `
     <nav class="top" aria-label="Pages"><a class="name" href="./">highwater</a><a href="./?story">The story</a></nav>
     <h1>How well it works</h1>
-    <p class="lede">The model the site runs, checked against NOAA tide gauges in four hurricanes. Tuned on Helene, it
+    <p class="lede">The model the site runs, checked against NOAA tide gauges in nine storms. Tuned on Helene, it
       matches Tampa Bay's peaks there to ${m(helene.tampa_bay_abs_peak_err)} on average; run once on three storms it was
-      not tuned on, to ${range((a) => a.tampa_bay_abs_peak_err)}. Its weak point is how far the bay drains when the wind
-      blows the water out: lowest levels off by ${range((a) => a.tampa_bay_abs_low_err)} in those storms. Every gauge in
-      every storm is below.</p>
+      not tuned on, to ${range((a) => a.tampa_bay_abs_peak_err)}, and on five more in a final test, to 0.11-0.20 m. Its weak point is how far the bay drains when the wind
+      blows the water out: lowest levels off by ${range((a) => a.tampa_bay_abs_low_err)} in those three storms. Every gauge in
+      the four storms on this site is below.</p>
 
     <h2>How it was checked</h2>
     <ul>
@@ -127,8 +127,10 @@ function render(p: Proof) {
       <li>Milton, Ian and Idalia were run once with that setting and scored as they came out.</li>
       <li>"Surge" is what each gauge measured minus NOAA's predicted tide, less its median over the first 12 hours.
         The model has no tide, so it is scored against that.</li>
-      <li>Five more storms (Irma, Eta, Michael, Hermine, Debby) are set aside and have not been run or looked at.
-        They will be scored once, when the physics is final.</li>
+      <li>The final test: five more storms (Irma, Eta, Michael, Hermine, Debby) were set aside, the rules were fixed before
+        their data was downloaded, and each was run once. Tampa Bay's peaks were off by 0.11-0.20 m, against 0.54-0.99 m
+        for predicting no surge. The biggest miss was at Cedar Key in Irma: the water fell to -2.78 m, the model to -1.78 m.
+        <a href="https://github.com/aakashshahani/highwater/blob/master/validate/out/summary_final.md">Every gauge</a>.</li>
     </ul>
 
     <h2>The model the site runs</h2>
