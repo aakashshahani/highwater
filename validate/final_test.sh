@@ -23,7 +23,7 @@ PYEOF
 for storm in $STORMS; do
   echo "== $storm"
   npx tsx scripts/hindcast.ts "$storm" bay | grep "steps in"
-  if [ "$storm" = hermine-2016 ]; then echo "no HRRR run: NOAA's archive lacks many of its hours"; continue; fi
+  if [ "$storm" = hermine-2016 ]; then echo "no HRRR run: NOAA's archive lacks 21 of its hours"; continue; fi
   FORCING=hrrr TAG=hrrr npx tsx scripts/hindcast.ts "$storm" bay | grep "steps in"
 done
 cd ..

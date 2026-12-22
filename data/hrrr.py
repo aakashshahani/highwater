@@ -62,15 +62,28 @@ def byte_ranges(url_grib: str) -> dict[str, tuple[int, int]]:
     return out
 
 
+def find_hour(t: datetime) -> tuple[str, dict[str, tuple[int, int]]]:
+    """The file holding this analysis, and where its fields are. NOAA's archive lacks the
+    surface file for some hours. From 2017 on, the pressure-level file of the same analysis
+    holds the same three fields (compared value for value in validate/LOCKED_TEST_SET.md)."""
+    base = f"{BUCKET}/hrrr.{t:%Y%m%d}/conus/hrrr.t{t:%H}z"
+    try:
+        return f"{base}.wrfsfcf00.grib2", byte_ranges(f"{base}.wrfsfcf00.grib2")
+    except requests.HTTPError as e:
+        if e.response.status_code != 404:
+            raise
+        return f"{base}.wrfprsf00.grib2", byte_ranges(f"{base}.wrfprsf00.grib2")
+
+
 def fetch_hour(t: datetime) -> dict[str, xr.DataArray]:
     RAW.mkdir(parents=True, exist_ok=True)
-    url = f"{BUCKET}/hrrr.{t:%Y%m%d}/conus/hrrr.t{t:%H}z.wrfsfcf00.grib2"
     out = {}
-    ranges = None
+    ranges = {}
     for name in FIELDS.values():
         f = RAW / f"{t:%Y%m%d%H}_{name}.grib2"
         if not f.exists():
-            ranges = ranges or byte_ranges(url)
+            if not ranges:
+                url, ranges = find_hour(t)
             a, b = ranges[name]
             r = requests.get(url, headers={"Range": f"bytes={a}-{'' if b is None else b}"}, timeout=120)
             r.raise_for_status()

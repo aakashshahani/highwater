@@ -35,5 +35,8 @@ reported. First a control: the same code must reproduce the committed Helene run
   own checks is listed as such. A bug fix that changes any result means these storms can no
   longer be called unseen, and the report has to say so.
 
-Found while downloading, before any run: NOAA's HRRR archive lacks about a quarter of the hours in Hermine's
-window, so Hermine is run with the track's winds only. Nothing was filled in.
+Found while downloading, before any run: NOAA's archive lacks HRRR's surface file for some hours.
+For one hour each of Irma and Eta the pressure-level file of the same analysis is there, with the same
+three fields, and is used. Where both files exist (2017-09-09 18Z, 2020-11-12 12Z) their values are
+identical at every grid point. Hermine lacks 21 of its 79 hours and in 2016 the other file had
+no 10 m wind, so Hermine is run with the track's winds only. Nothing was filled in.
