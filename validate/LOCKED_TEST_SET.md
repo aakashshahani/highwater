@@ -34,3 +34,6 @@ reported. First a control: the same code must reproduce the committed Helene run
 - **If something breaks**: a storm whose data is missing or whose run is stopped by the engine's
   own checks is listed as such. A bug fix that changes any result means these storms can no
   longer be called unseen, and the report has to say so.
+
+Found while downloading, before any run: NOAA's HRRR archive lacks about a quarter of the hours in Hermine's
+window, so Hermine is run with the track's winds only. Nothing was filled in.
