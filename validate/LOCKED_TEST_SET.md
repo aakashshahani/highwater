@@ -14,3 +14,23 @@ every physics change is final; then each is run once and reported as is.
 
 What may still change before they are run, and why it is not tuning on them: anything
 fixed must be justified by physics or by a test that does not use these storms.
+
+## The rules, fixed on 2026-12-22 before anything about these storms was downloaded
+
+The physics is final: engine, storm model, drag ceilings (0.0020 with the track's winds, 0.0030
+with HRRR's, both chosen on Helene) and grids stay as they were for the four storms already
+reported. First a control: the same code must reproduce the committed Helene run exactly.
+
+- **Windows** (`data/final_test.json`): from 54 hours before to 24 hours after landfall on
+  Florida's Gulf coast, rounded to the nearest 6 hours (ties outward). Landfall times are from the Hurricane
+  Center's storm reports. Irma's is Marco Island, its last one.
+- **Runs**: each storm once with the track's winds and once with HRRR's (`validate/final_test.sh`,
+  which refuses a second run). The track's winds are the main result, as in the README.
+- **Scoring**: `validate/scoring.py` and `validate/summary.py` as they are, with the same two gauges
+  left out (Fort Myers, East Bay) and no others. A gauge without a NAVD88 record for a storm is
+  not scored, as before.
+- **Reported**: both tables in full, next to what "no surge" scores, whichever is better. The README
+  says for each storm whether the model beats "no surge", including where it does not.
+- **If something breaks**: a storm whose data is missing or whose run is stopped by the engine's
+  own checks is listed as such. A bug fix that changes any result means these storms can no
+  longer be called unseen, and the report has to say so.

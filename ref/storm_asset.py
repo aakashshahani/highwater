@@ -1,7 +1,7 @@
 """Export a storm for the GPU engine: the track (with the PCHIP slopes the reference
 uses for position) and each fix's wind-profile table.
 
-    python -m ref.storm_asset        # writes data/out/storms/<id>.json for every storm
+    python -m ref.storm_asset [final]    # writes data/out/storms/<id>.json for every storm
 """
 from __future__ import annotations
 
@@ -39,11 +39,11 @@ def asset(track: Track, storm_id: str = "", name: str = "") -> dict:
 
 
 def main() -> None:
-    from storms import STORMS  # data/storms.py
+    from storms import chosen  # data/storms.py
 
     out = ROOT / "data" / "out" / "storms"
     out.mkdir(parents=True, exist_ok=True)
-    for sid, (_, name, _) in STORMS.items():
+    for sid, (_, name, _) in chosen(sys.argv).items():
         doc = json.loads((ROOT / "data" / "out" / "tracks" / f"{sid}.json").read_text())
         a = asset(Track(doc["fixes"], StormParams()), sid, name)
         (out / f"{sid}.json").write_text(json.dumps(a))

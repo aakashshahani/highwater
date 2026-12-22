@@ -21,6 +21,7 @@ import xarray as xr
 from pyproj import Transformer
 
 from domain import DOMAIN
+from storms import FINAL
 from terrain import UTM17
 
 ROOT = Path(__file__).resolve().parent
@@ -31,6 +32,7 @@ FIELDS = {"MSLMA:mean sea level": "p", "UGRD:10 m above ground": "u", "VGRD:10 m
 DX = 3000.0
 WINDOWS = {"helene-2024": ("2024-09-25T00", "2024-09-27T18"), "milton-2024": ("2024-10-07T12", "2024-10-10T18"),
            "ian-2022": ("2022-09-26T12", "2022-09-29T18"), "idalia-2023": ("2023-08-28T18", "2023-08-31T00")}
+FINAL_WINDOWS = {sid: (s["start"], s["end"]) for sid, s in FINAL.items()}
 # HRRR's Lambert conformal projection (tangent at 38.5 N, central meridian 97.5 W)
 LOV = -97.5
 CONE = np.sin(np.radians(38.5))
@@ -149,7 +151,7 @@ def self_check(sample: xr.DataArray, sampler: "Sampler", lat, lon):
 
 
 def build(storm: str):
-    start, end = (datetime.strptime(s, "%Y-%m-%dT%H").replace(tzinfo=timezone.utc) for s in WINDOWS[storm])
+    start, end = (datetime.strptime(s, "%Y-%m-%dT%H").replace(tzinfo=timezone.utc) for s in (WINDOWS | FINAL_WINDOWS)[storm])
     hours = int((end - start).total_seconds() // 3600) + 1
     x0, y0, nx, ny, lat, lon = forcing_grid()
     first = fetch_hour(start)

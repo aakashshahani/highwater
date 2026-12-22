@@ -5,11 +5,13 @@ special fixes such as landfall) has several rows, one per wind-radii threshold
 (34/50/64 kt); they are merged into one record per time.
 
     python data/storms.py            # download and write data/out/tracks/<id>.json
+    python data/storms.py final      # the five storms of the final test instead
 """
 from __future__ import annotations
 
 import gzip
 import json
+import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +29,16 @@ STORMS = {
     "ian-2022": ("al092022", "Ian", "held-out"),
     "idalia-2023": ("al102023", "Idalia", "held-out"),
 }
+# the storms of validate/LOCKED_TEST_SET.md with their windows, kept apart so that nothing
+# else (the site, tuning, the other reports) picks them up
+FINAL = json.loads((ROOT / "final_test.json").read_text())
+
+
+def chosen(argv: list[str]) -> dict[str, tuple[str, str, str]]:
+    """The storms a data script works on: the four, or with `final` the final test's five."""
+    if "final" in argv:
+        return {sid: (s["atcf"], s["name"], "final test") for sid, s in FINAL.items()}
+    return STORMS
 
 KT = 0.514444  # m/s per knot
 NM = 1852.0    # m per nautical mile
@@ -112,7 +124,7 @@ def fetch_bdeck(atcf_id: str) -> str:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for sid, (atcf_id, name, role) in STORMS.items():
+    for sid, (atcf_id, name, role) in chosen(sys.argv).items():
         fixes = parse_bdeck(fetch_bdeck(atcf_id))
         doc = {"id": sid, "name": name, "role": role, "atcf": atcf_id,
                "source": "NHC ATCF best track archive", "fixes": [asdict(f) for f in fixes]}

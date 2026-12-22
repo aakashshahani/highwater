@@ -4,7 +4,7 @@ can rebuild the tables without downloading anything.
 data/gauges.py downloads the full NOAA records to data/out/gauges (not in git, 8 MB). This
 keeps the part inside each storm's scored window, for the gauges the runs report.
 
-    python validate/gauges.py    # data/out/gauges/<storm>.json -> validate/gauges/<storm>.json.gz
+    python validate/gauges.py [final]    # data/out/gauges/<storm>.json -> validate/gauges/<storm>.json.gz
 """
 from __future__ import annotations
 
@@ -43,9 +43,9 @@ def pack(storm: str) -> dict:
 if __name__ == "__main__":
     import sys
     sys.path.insert(0, str(ROOT))
-    from validate.summary import STORMS
+    from validate.summary import FINAL, STORMS
     PACKED.mkdir(exist_ok=True)
-    for name in STORMS:
+    for name in FINAL if "final" in sys.argv else STORMS:
         # mtime=0 so the same data always gives the same file
         blob = gzip.compress(json.dumps(pack(name), separators=(",", ":")).encode(), mtime=0)
         (PACKED / f"{name}.json.gz").write_bytes(blob)

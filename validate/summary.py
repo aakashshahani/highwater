@@ -9,6 +9,7 @@ error means little where there was little surge to predict.
 
     python validate/summary.py [hrrr]           # prints markdown, writes validate/out/summary.json
     python validate/summary.py [hrrr] --check   # prints only
+    python validate/summary.py final [hrrr]     # the five storms of validate/LOCKED_TEST_SET.md
 """
 from __future__ import annotations
 
@@ -27,6 +28,8 @@ OUT = ROOT / "validate" / "out"
 STORMS = {"helene-2024": "in-sample", "milton-2024": "held out", "ian-2022": "held out", "idalia-2023": "held out"}
 START = {"helene-2024": "2024-09-25T00:00", "milton-2024": "2024-10-07T12:00",
          "ian-2022": "2022-09-26T12:00", "idalia-2023": "2023-08-28T18:00"}
+FINAL = json.loads((ROOT / "data" / "final_test.json").read_text())
+START |= {storm: s["start"] + ":00" for storm, s in FINAL.items()}
 EXCLUDE = {"8725520": "gauge up the Caloosahatchee River; the 2.5 km shelf grid cannot see it"}
 TAMPA_BAY = {"8726384", "8726520", "8726607", "8726674", "8726724"}
 # Gauges whose modelled value is not converged in grid spacing: shown in the tables,
@@ -36,6 +39,7 @@ UNRESOLVED = {"8726674": "East Bay: moves 0.40 m (Helene peak) and 0.28 m (Ian l
                          "its port channel is not resolved"}
 
 
+NAME = "summary"  # "summary_final" for the final test
 TAG = ""  # "" = parametric storm runs; "_hrrr" = HRRR analysed winds (python validate/summary.py hrrr)
 
 
@@ -129,7 +133,7 @@ def main(write: bool = True):
     head = {"commit": stamp[0], "settings": json.loads(stamp[1])} if stamp else {}
     doc = {**head, "excluded": EXCLUDE, "unresolved": UNRESOLVED, "storms": doc}
     if write:
-        (OUT / f"summary{TAG}.json").write_text(json.dumps(doc, indent=1))
+        (OUT / f"{NAME}{TAG}.json").write_text(json.dumps(doc, indent=1))
 
 
 if __name__ == "__main__":
@@ -138,4 +142,7 @@ if __name__ == "__main__":
         # every storm was seen before with parametric winds; HRRR's drag ceiling was chosen on Helene only
         STORMS = {"helene-2024": "in-sample", "milton-2024": "not tuned on (seen before)",
                   "ian-2022": "not tuned on (seen before)", "idalia-2023": "not tuned on (seen before)"}
+    if "final" in sys.argv[1:]:
+        NAME = "summary_final"
+        STORMS = dict.fromkeys(FINAL, "final test, run once")
     main(write="--check" not in sys.argv)

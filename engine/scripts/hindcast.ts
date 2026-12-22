@@ -21,6 +21,9 @@ const WINDOWS: Record<string, [string, string]> = {
   'milton-2024': ['2024-10-07T12:00:00Z', '2024-10-10T18:00:00Z'],
   'ian-2022': ['2022-09-26T12:00:00Z', '2022-09-29T18:00:00Z'],
   'idalia-2023': ['2023-08-28T18:00:00Z', '2023-08-31T00:00:00Z'],
+  // the final test's storms (validate/LOCKED_TEST_SET.md)
+  ...Object.fromEntries(Object.entries(JSON.parse(readFileSync(join(ROOT, 'data/final_test.json'), 'utf8')) as Record<string, { start: string; end: string }>)
+    .map(([id, s]) => [id, [`${s.start}:00:00Z`, `${s.end}:00:00Z`]])),
 };
 // overrides for tuning runs (tuning uses Helene only; see validate/tune.md)
 const MANNING = Number(process.env.MANNING ?? 0.022);

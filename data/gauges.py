@@ -1,17 +1,18 @@
 """NOAA CO-OPS tide gauges inside the model domain: measured water level and the
 harmonic tide prediction for each storm window, in metres above NAVD88.
 
-    python data/gauges.py      # writes data/out/gauges/<storm>.json and stations.json
+    python data/gauges.py [final]     # writes data/out/gauges/<storm>.json and stations.json
 """
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import requests
 
 from domain import DOMAIN
-from storms import STORMS
+from storms import FINAL, chosen
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out" / "gauges"
@@ -25,6 +26,7 @@ WINDOWS = {
     "milton-2024": ("20241007", "20241012"),
     "ian-2022": ("20220926", "20221002"),
     "idalia-2023": ("20230828", "20230901"),
+    **{sid: (s["start"][:10].replace("-", ""), s["end"][:10].replace("-", "")) for sid, s in FINAL.items()},
 }
 
 
@@ -64,7 +66,7 @@ def main() -> None:
     sts = stations()
     (OUT / "stations.json").write_text(json.dumps(sts, indent=1))
     print(f"{len(sts)} water-level stations in the domain")
-    for sid in STORMS:
+    for sid in chosen(sys.argv):
         begin, end = WINDOWS[sid]
         doc = {"storm": sid, "datum": "NAVD88", "units": "m", "stations": []}
         for st in sts:
