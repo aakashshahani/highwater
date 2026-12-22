@@ -194,7 +194,7 @@ async function main() {
 
     let playing = true;
     // opening at the moment: half an hour a second, so the surge takes a few seconds to come in
-    let speed = Number(params.get('speed') ?? (checkpoint && !storyMode ? 1800 : 3600));  // simulated seconds per real second
+    let speed = Number(params.get('speed')) || (checkpoint && !storyMode ? 1800 : 3600);  // simulated seconds per real second
     hud.setSpeed(speed);
     hud.setFromStart(!checkpoint);
     let target = checkpoint?.t ?? 0;
